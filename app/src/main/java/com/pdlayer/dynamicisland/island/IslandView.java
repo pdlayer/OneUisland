@@ -3,6 +3,7 @@ package com.pdlayer.dynamicisland.island;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.BlurMaskFilter;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -304,7 +305,81 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     }
 
     /** MIUIX follows Folme: shrink by 10dp on the longer side, never below 0.9. Others keep 0.94. */
+    /** iOS (pre-26) and iOS 26 share layouts; only the card material differs. */
+    static boolean iosFamily(int st) {
+        return st == com.pdlayer.dynamicisland.Settings.STYLE_IOS || st == com.pdlayer.dynamicisland.Settings.STYLE_IOS26;
+    }
+
+    private Backdrop backdrop;
+    private final LiquidGlassShader liquid = new LiquidGlassShader();
+    private final Paint lgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Matrix lgMatrix = new android.graphics.Matrix();
+    private LinearGradient lgSheen;
+    private LinearGradient lgShade;
+    private LinearGradient lgRim;
+
+    /**
+     * Liquid Glass card (iOS 26 style). Android cannot sample the backdrop inside a shader here, so the
+     * lensing is approximated with light at the edges:
+     *  1. body: the system blur shows through a dark dimming layer (Apple suggests 35% dimming under clear
+     *     glass over bright content) so white text stays readable;
+     *  2. top sheen and a soft inner shade at the bottom give the glass thickness;
+     *  3. a wide faint band inside the edge stands in for the refraction band;
+     *  4. a thin specular rim, bright at the top-left and again at the bottom-right where light exits.
+     * g (0..1) grows with the expansion, so the lensing "materializes" instead of a plain fade.
+     * Gradients are built once in unit space and placed with a matrix: no shader allocations per frame.
+     */
+    private void drawLiquidGlass(Canvas canvas, RectF rect, float r, float g, boolean backdrop) {
+        float dim = backdrop ? lerp(1f, 0.36f, g) : lerp(1f, 0.92f, g);
+        cardPaint.setColor(Colors.withAlpha(backdrop ? 0xFF08080A : 0xFF1C1C1E, dim));
+        canvas.drawRoundRect(rect, r, r, cardPaint);
+        if (g <= 0.003f) return;
+        if (lgSheen == null) {
+            lgSheen = new LinearGradient(0f, 0f, 0f, 1f, new int[] {0x2EFFFFFF, 0x0CFFFFFF, 0x00FFFFFF},
+                    new float[] {0f, 0.22f, 0.5f}, Shader.TileMode.CLAMP);
+            lgShade = new LinearGradient(0f, 0f, 0f, 1f, new int[] {0x00000000, 0x00000000, 0x2E000000},
+                    new float[] {0f, 0.62f, 1f}, Shader.TileMode.CLAMP);
+            lgRim = new LinearGradient(0f, 0f, 1f, 1f, new int[] {0xB3FFFFFF, 0x24FFFFFF, 0x0FFFFFFF, 0x66FFFFFF},
+                    new float[] {0f, 0.3f, 0.62f, 1f}, Shader.TileMode.CLAMP);
+        }
+        int a = Math.round(255 * g);
+        lgPaint.setStyle(Paint.Style.FILL);
+        lgPaint.setAlpha(a);
+        lgMatrix.setScale(1f, rect.height());
+        lgMatrix.postTranslate(rect.left, rect.top);
+        lgSheen.setLocalMatrix(lgMatrix);
+        lgPaint.setShader(lgSheen);
+        canvas.drawRoundRect(rect, r, r, lgPaint);
+        lgShade.setLocalMatrix(lgMatrix);
+        lgPaint.setShader(lgShade);
+        canvas.drawRoundRect(rect, r, r, lgPaint);
+        lgPaint.setShader(null);
+        lgPaint.setStyle(Paint.Style.STROKE);
+        float band = dp(6);
+        lgPaint.setStrokeWidth(band);
+        lgPaint.setColor(Colors.withAlpha(0xFFFFFFFF, 0.05f * g));
+        tmpRect.set(rect);
+        tmpRect.inset(band / 2f, band / 2f);
+        canvas.drawRoundRect(tmpRect, Math.max(0f, r - band / 2f), Math.max(0f, r - band / 2f), lgPaint);
+        float rimW = Math.max(1f, dp(1.1f));
+        lgPaint.setStrokeWidth(rimW);
+        lgMatrix.setScale(rect.width(), rect.height());
+        lgMatrix.postTranslate(rect.left, rect.top);
+        lgRim.setLocalMatrix(lgMatrix);
+        lgPaint.setShader(lgRim);
+        lgPaint.setAlpha(a);
+        tmpRect.set(rect);
+        tmpRect.inset(rimW / 2f, rimW / 2f);
+        canvas.drawRoundRect(tmpRect, r, r, lgPaint);
+        lgPaint.setShader(null);
+    }
+
     private float pressScale() {
+        if (Motion.ios26()) {
+            // interactive glass flexes outward under the finger instead of shrinking
+            float hgt = Math.max(height.value(), dp(20));
+            return Math.min(1.08f, 1f + dp(3) / hgt);
+        }
         if (!Motion.miuix()) return 0.94f;
         float size = Math.max(width.value(), height.value());
         if (size <= dp(10)) return 0.94f;
@@ -344,7 +419,14 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         currentStyle = st;
         rim = null;
         frostShade = null;
-        if (st == com.pdlayer.dynamicisland.Settings.STYLE_IOS) {
+        if (st == com.pdlayer.dynamicisland.Settings.STYLE_IOS26) {
+            // Liquid Glass: black pill with a faint key line, glass cards, capsule-friendly radii
+            pillH = dp(32);
+            cardRadius = dp(34);
+            cardGap = dp(10);
+            outlineW = Math.max(1f, dp(0.5f));
+            outlinePaint.setColor(0x1FFFFFFF);
+        } else if (iosFamily(st)) {
             pillH = dp(32);
             cardRadius = dp(36);
             cardGap = dp(8);
@@ -1822,9 +1904,9 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             rimTop = r.top;
             rimAlpha = alpha;
             int st = IslandSettings.style();
-            int topC = st == com.pdlayer.dynamicisland.Settings.STYLE_IOS ? 0x18FFFFFF
+            int topC = st == com.pdlayer.dynamicisland.Settings.STYLE_IOS26 ? 0x00FFFFFF : iosFamily(st) ? 0x18FFFFFF
                     : st == com.pdlayer.dynamicisland.Settings.STYLE_MIUIX ? 0x3EFFFFFF : 0x28FFFFFF;
-            int botC = st == com.pdlayer.dynamicisland.Settings.STYLE_IOS ? 0x06FFFFFF
+            int botC = st == com.pdlayer.dynamicisland.Settings.STYLE_IOS26 ? 0x00FFFFFF : iosFamily(st) ? 0x06FFFFFF
                     : st == com.pdlayer.dynamicisland.Settings.STYLE_MIUIX ? 0x12FFFFFF : 0x0AFFFFFF;
             rim = new android.graphics.LinearGradient(0, r.top, 0, r.bottom,
                     Colors.withAlpha(topC, alpha), Colors.withAlpha(botC, alpha), android.graphics.Shader.TileMode.CLAMP);
@@ -2000,12 +2082,29 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     private void drawCardInner(Canvas canvas, Card c, long t, float p) {
         float r = Math.min(cardRect.height() / 2f, cardRadius);
         int st = IslandSettings.style();
+        boolean ios26 = st == com.pdlayer.dynamicisland.Settings.STYLE_IOS26;
         boolean iosStyle = st == com.pdlayer.dynamicisland.Settings.STYLE_IOS;
         boolean miuixStyle = st == com.pdlayer.dynamicisland.Settings.STYLE_MIUIX;
-        boolean glass = !iosStyle && blur != null && blur.available();
+        boolean glass = !iosStyle && !ios26 && blur != null && blur.available();
         boolean frost = glass && IslandSettings.frostedCards();
         float g = clamp01((p - 0.82f) / 0.18f);
-        if (iosStyle) {
+        if (ios26) {
+            float lg = clamp01((p - 0.6f) / 0.4f);
+            Bitmap frame = null;
+            if (IslandSettings.liquidRefraction()) {
+                if (backdrop == null) backdrop = new Backdrop(this);
+                backdrop.request();
+                frame = backdrop.frame();
+            }
+            if (frame != null && !frame.isRecycled()) {
+                // real glass: the screen under the card, bent at the edges; materializes with the expansion
+                if (lg < 1f) drawLiquidGlass(canvas, cardRect, r, 0f, false);
+                liquid.draw(canvas, cards.indexOf(c), cardRect, r, lg, frame,
+                        backdrop.frameX(), backdrop.frameY(), getResources().getDisplayMetrics().density);
+            } else {
+                drawLiquidGlass(canvas, cardRect, r, lg, blur != null && blur.available());
+            }
+        } else if (iosStyle) {
             cardPaint.setColor(0xFF000000);
             canvas.drawRoundRect(cardRect, r, r, cardPaint);
         } else {
@@ -2022,14 +2121,16 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             }
             if (frost && g > 0.003f) drawFrost(canvas, cardRect, r, c.body.h, g);
         }
-        cardStroke.setShader(rimShader(cardRect, 0.4f + 0.6f * p));
-        tmpRect.set(cardRect);
-        tmpRect.inset(outlineW / 2f, outlineW / 2f);
-        if (miuixStyle) {
-            squircle(cardShape, tmpRect, r);
-            canvas.drawPath(cardShape, cardStroke);
-        } else {
-            canvas.drawRoundRect(tmpRect, r, r, cardStroke);
+        if (!ios26) {
+            cardStroke.setShader(rimShader(cardRect, 0.4f + 0.6f * p));
+            tmpRect.set(cardRect);
+            tmpRect.inset(outlineW / 2f, outlineW / 2f);
+            if (miuixStyle) {
+                squircle(cardShape, tmpRect, r);
+                canvas.drawPath(cardShape, cardStroke);
+            } else {
+                canvas.drawRoundRect(tmpRect, r, r, cardStroke);
+            }
         }
 
         float contentAlpha = contentAlpha(c, t, p);
@@ -3085,7 +3186,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     private static final float FROST_GLOW = 0.2f;
 
     private boolean frostOn() {
-        return IslandSettings.style() != com.pdlayer.dynamicisland.Settings.STYLE_IOS
+        return !iosFamily(IslandSettings.style())
                 && blur != null && blur.available() && IslandSettings.frostedCards();
     }
 
@@ -4979,7 +5080,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             int st = IslandSettings.style();
             Btn b = new Btn();
             b.glyph = glyph;
-            if (st == com.pdlayer.dynamicisland.Settings.STYLE_IOS) {
+            if (iosFamily(st)) {
                 b.circle = false;
                 b.bg = 0x00000000;
             } else if (st == com.pdlayer.dynamicisland.Settings.STYLE_MIUIX) {
@@ -5023,7 +5124,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 fx.drawWave(c, x, y, w, h, x + pad + art / 2f, y + pad + dy0 + art / 2f, art, alpha, nowT);
             }
             float artCorner = st == com.pdlayer.dynamicisland.Settings.STYLE_ONEUI9 ? dp(18)
-                    : st == com.pdlayer.dynamicisland.Settings.STYLE_IOS ? dp(14) : art / 4f;
+                    : iosFamily(st) ? dp(14) : art / 4f;
             fx.drawArt(c, x + pad, y + pad + dy0, art, a0, artCorner, nowT);
             float tx = x + pad + art + dp(14);
             float textH = (title != null ? title.getHeight() : 0) + (artist != null ? dp(3) + artist.getHeight() : 0);
@@ -5062,7 +5163,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 c.drawText(cur, x + pad, base, smallPaint);
             }
             float p = dragged ? seekFraction : (item.mediaDuration > 0 ? clamp01(pos / (float) item.mediaDuration) : 0f);
-            if (st == com.pdlayer.dynamicisland.Settings.STYLE_IOS) {
+            if (iosFamily(st)) {
                 // iOS pre-26: crisp flat white pill bar on grey track, no beam, no glow, no thumb knob
                 float ibh = dragged ? dp(7.5f) : dp(5f);
                 tmpRect.set(barL, sy - ibh / 2f, barR, sy + ibh / 2f);

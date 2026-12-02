@@ -66,6 +66,7 @@ final class Motion {
     private static final Style ONEUI = new Style();
     private static final Style IOS = new Style();
     private static final Style MIUIX = new Style();
+    private static final Style IOS26 = new Style();
 
     static {
         ONEUI.pill = new Spec(0.36f, 1f);
@@ -133,6 +134,32 @@ final class Motion {
         MIUIX.collapse = new Spec(0.25f, 0.75f);      // FolmeVisible hide, scale + move
         MIUIX.pressDown = new Spec(0.15f, 0.99f);     // FolmeTouch
         MIUIX.pressUp = new Spec(0.30f, 0.99f);
+
+        // iOS 26 Liquid Glass: Apple publishes no spring numbers. Morphs keep a gel-like bounce of about
+        // 0.2-0.3 (Apple's guidance for UI springs), glass appears with a slightly bouncier pop, and the
+        // touch flex follows the community reconstruction of interactive glass (stiffness 300, ratio 0.5,
+        // i.e. response 0.36 s, damping 0.5).
+        IOS26.pill = new Spec(0.38f, 0.78f);
+        IOS26.pulse = new Spec(0.30f, 0.70f);
+        IOS26.offset = new Spec(0.34f, 0.80f);
+        IOS26.split = new Spec(0.40f, 0.72f);
+        IOS26.offsetSettle = new Spec(0.42f, 0.80f);
+        IOS26.pillHeight = new Spec(0.34f, 0.80f);
+        IOS26.incomingWidth = new Spec(0.42f, 0.74f);
+        IOS26.regrowWidth = new Spec(0.40f, 0.74f);
+        IOS26.regrowHeight = new Spec(0.36f, 0.78f);
+        IOS26.splitMerge = new Spec(0.44f, 0.72f);
+        IOS26.bubblePop = new Spec(0.36f, 0.68f);
+        IOS26.absorb = new Spec(0.34f, 0.66f);
+        IOS26.stackX = new Spec(0.42f, 0.74f);
+        IOS26.stackY = new Spec(0.46f, 0.74f);
+        IOS26.cardDx = new Spec(0.42f, 0.74f);
+        IOS26.cardOpenY = new Spec(0.44f, 0.76f);
+        IOS26.cardOpenW = new Spec(0.40f, 0.74f);
+        IOS26.cardOpenH = new Spec(0.46f, 0.78f);
+        IOS26.collapse = new Spec(0.34f, 0.86f);
+        IOS26.pressDown = new Spec(0.24f, 0.62f);
+        IOS26.pressUp = new Spec(0.36f, 0.50f);
     }
 
     private static volatile int style = Settings.STYLE_ONEUI9;
@@ -141,7 +168,12 @@ final class Motion {
         style = st;
         if (st == Settings.STYLE_IOS) return IOS;
         if (st == Settings.STYLE_MIUIX) return MIUIX;
+        if (st == Settings.STYLE_IOS26) return IOS26;
         return ONEUI;
+    }
+
+    static boolean ios26() {
+        return style == Settings.STYLE_IOS26;
     }
 
     static boolean miuix() {
@@ -150,7 +182,7 @@ final class Motion {
 
     static boolean oneUi() {
         int st = style;
-        return st != Settings.STYLE_IOS && st != Settings.STYLE_MIUIX;
+        return st != Settings.STYLE_IOS && st != Settings.STYLE_MIUIX && st != Settings.STYLE_IOS26;
     }
 
     /** System animator duration scale ("Animation duration scale" / "Remove animations"); 0 means animations are off. */

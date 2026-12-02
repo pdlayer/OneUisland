@@ -76,7 +76,7 @@ public final class SettingsActivity extends Activity {
 
         gap(root);
         LinearLayout styleGroup = group(root, "Style");
-        String[] styleNames = {"One UI 9", "iOS (pre-26)", "MIUIX (HyperOS)"};
+        String[] styleNames = {"One UI 9", "iOS (pre-26)", "MIUIX (HyperOS)", "iOS 26 (Liquid Glass)"};
         RadioGroup styleRadios = new RadioGroup(this);
         for (int i = 0; i < styleNames.length; i++) {
             RadioButton rb = new RadioButton(this);
@@ -111,6 +111,7 @@ public final class SettingsActivity extends Activity {
         toggle(cards, "Recent Spotify playlists", Settings.SPOTIFY_RECENTS, Settings.DEF_SPOTIFY_RECENTS);
         toggle(cards, "Synced lyrics (LRCLIB, uses internet)", Settings.LYRICS, Settings.DEF_LYRICS);
         toggle(cards, "Alarm (countdown 15 min before, ringing alarm)", Settings.ALARM, Settings.DEF_ALARM);
+        toggle(cards, "Liquid Glass refraction (iOS 26 style, beta: samples the screen under cards)", Settings.LIQUID_REFRACTION, Settings.DEF_LIQUID_REFRACTION);
         toggle(cards, "Payments (NFC tap + bank notification)", Settings.PAYMENTS, Settings.DEF_PAYMENTS);
         android.widget.EditText payText = new android.widget.EditText(this);
         payText.setHint("Bank notification text for the test (optional)");

@@ -49,11 +49,14 @@ public final class Settings {
     public static final boolean DEF_ALARM = true;
     public static final String PAYMENTS = "payments_island";
     public static final boolean DEF_PAYMENTS = true;
+    public static final String LIQUID_REFRACTION = "liquid_refraction";
+    public static final boolean DEF_LIQUID_REFRACTION = true;
 
     public static final String ISLAND_STYLE = "island_style";
     public static final int STYLE_ONEUI9 = 0;
     public static final int STYLE_IOS = 1;
     public static final int STYLE_MIUIX = 2;
+    public static final int STYLE_IOS26 = 3;
     public static final int DEF_STYLE = STYLE_ONEUI9;
 
     private Settings() {
