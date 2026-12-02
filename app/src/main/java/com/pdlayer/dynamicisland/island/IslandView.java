@@ -1062,7 +1062,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 c.item = it;
                 c.body = body;
             }
-            c.targetW = w;
+            c.targetW = body.w;
             c.targetH = body.h;
             c.targetCy = y + body.h / 2f;
             c.order = next.size();
@@ -2697,7 +2697,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private CardBody makeBody(IslandItem it, float w, boolean shadeCard) {
         if (it.isMedia) return new MediaBody(it, w);
-        if (it.screenshot && it.art != null) return new ScreenshotBody(it, w);
+        if (it.screenshot && it.art != null) return new ScreenshotBody(it, screenshotCardWidth(it, w));
         if (it.claude) return new ClaudeBody(it, w);
         if (it.torch) return new TorchBody(it, w);
         if (it.alert) return new AlertBody(it, w);
@@ -2905,10 +2905,22 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         return b.bg == 0xFF3A3A3C && frostOn() ? FROST_BUTTON : b.bg;
     }
 
+    private static final float SHOT_INSET_DP = 10f;
+    private static final float SHOT_MAX_H_DP = 380f;
+
+    /** Card hugs the screenshot: as wide as the image at its capped height, never wider than a normal card. */
+    private float screenshotCardWidth(IslandItem it, float maxW) {
+        android.graphics.Bitmap b = it.art;
+        float ratio = b.getHeight() / (float) Math.max(1, b.getWidth());
+        float inset = dp(SHOT_INSET_DP);
+        float iw = Math.min(maxW - inset * 2, dp(SHOT_MAX_H_DP) / ratio);
+        return Math.min(maxW, iw + inset * 2);
+    }
+
     /** The screenshot itself, in its own aspect ratio: the card grows tall instead of a flat row. */
     private final class ScreenshotBody extends CardBody {
         final RectF img = new RectF();
-        final float inset = dp(10);
+        final float inset = dp(SHOT_INSET_DP);
 
         ScreenshotBody(IslandItem item, float w) {
             super(item, w);
@@ -2916,7 +2928,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             float ratio = b.getHeight() / (float) Math.max(1, b.getWidth());
             float iw = w - inset * 2;
             float ih = iw * ratio;
-            float maxH = dp(380);
+            float maxH = dp(SHOT_MAX_H_DP);
             if (ih > maxH) {
                 ih = maxH;
                 iw = ih / ratio;
