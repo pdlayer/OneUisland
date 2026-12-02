@@ -217,15 +217,15 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     private void releaseStack() {
         dragAxis = 0;
         for (Card c : cards) {
-            if (c.dx.value() != 0f || c.dx.target() != 0f) c.dx.animateTo(0f, 0.42f, 0.5f);
+            if (c.dx.value() != 0f || c.dx.target() != 0f) go(c.dx, 0f, motion.cardDx);
         }
         if (!stackDragging && stackDx.value() == 0f && stackDy.value() == 0f) {
             scheduleFrame();
             return;
         }
         stackDragging = false;
-        stackDx.animateTo(0f, 0.42f, 0.5f);
-        stackDy.animateTo(0f, 0.46f, 0.48f);
+        go(stackDx, 0f, motion.stackX);
+        go(stackDy, 0f, motion.stackY);
         scheduleFrame();
     }
 
@@ -277,9 +277,9 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         cardStroke.setStyle(Paint.Style.STROKE);
         cardStroke.setStrokeWidth(outlineW);
         applyFonts();
-        trailPaint.setTextSize(sp(13.5f));
+        trailPaint.setTextSize(pillSp(13.5f));
         trailPaint.setFontFeatureSettings("tnum");
-        smallPaint.setTextSize(sp(11.5f));
+        smallPaint.setTextSize(pillSp(11.5f));
         smallPaint.setFontFeatureSettings("tnum");
         titlePaint.setTextSize(sp(16.5f));
         titlePaint.setColor(0xFFFFFFFF);
@@ -296,6 +296,12 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         setWillNotDraw(false);
     }
 
+    private Motion.Style motion = Motion.forStyle(com.pdlayer.dynamicisland.Settings.STYLE_ONEUI9);
+
+    private static void go(Spring spring, float target, Motion.Spec spec) {
+        spring.animateTo(target, spec.response, spec.damping);
+    }
+
     private void applyStyle() {
         int st = IslandSettings.style();
         if (st == currentStyle) return;
@@ -308,22 +314,12 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             cardGap = dp(8);
             outlineW = Math.max(1f, dp(0.5f));
             outlinePaint.setColor(0x18FFFFFF);
-            width.setParams(0.34f, 0.76f);
-            height.setParams(0.34f, 0.76f);
-            pulse.setParams(0.28f, 0.72f);
-            offsetX.setParams(0.32f, 0.78f);
-            split.setParams(0.38f, 0.72f);
         } else if (st == com.pdlayer.dynamicisland.Settings.STYLE_MIUIX) {
             pillH = dp(30);
             cardRadius = dp(28);
             cardGap = dp(8);
             outlineW = Math.max(1.5f, dp(0.75f));
             outlinePaint.setColor(0x47FFFFFF);
-            width.setParams(0.40f, 0.74f);
-            height.setParams(0.40f, 0.74f);
-            pulse.setParams(0.30f, 0.58f);
-            offsetX.setParams(0.35f, 0.70f);
-            split.setParams(0.42f, 0.62f);
         } else {
             // STYLE_ONEUI9
             pillH = dp(26);
@@ -331,12 +327,15 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             cardGap = dp(10);
             outlineW = Math.max(1f, dp(0.55f));
             outlinePaint.setColor(0x28FFFFFF);
-            width.setParams(0.36f, 0.92f);
-            height.setParams(0.36f, 0.92f);
-            pulse.setParams(0.28f, 0.85f);
-            offsetX.setParams(0.32f, 0.88f);
-            split.setParams(0.36f, 0.88f);
         }
+        motion = Motion.forStyle(st);
+        width.setParams(motion.pill.response, motion.pill.damping);
+        height.setParams(motion.pill.response, motion.pill.damping);
+        pulse.setParams(motion.pulse.response, motion.pulse.damping);
+        offsetX.setParams(motion.offset.response, motion.offset.damping);
+        split.setParams(motion.split.response, motion.split.damping);
+        stackDx.setParams(motion.stackX.response, motion.stackX.damping);
+        stackDy.setParams(motion.stackY.response, motion.stackY.damping);
         cardStroke.setStrokeWidth(outlineW);
         for (Card c : cards) {
             c.body = makeBody(c.item, c.body.w);
@@ -499,7 +498,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         anchorLeft = anchor;
         if (animate) {
             offsetX.snapTo(offsetX.value() + before - centerFor(pillW));
-            offsetX.animateTo(0f, 0.42f, 0.78f);
+            go(offsetX, 0f, motion.offsetSettle);
             scheduleFrame();
         }
         if (!changed) {
@@ -625,8 +624,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 else if (hint == HINT_RESTORE) offsetX.impulse(dp(220));
                 else bump();
             }
-            width.animateTo(mainIn.content.desiredWidth(), 0.30f, 0.80f);
-            height.animateTo(pillH, 0.30f, 0.80f);
+            go(width, mainIn.content.desiredWidth(), motion.pillHeight);
+            go(height, pillH, motion.pillHeight);
         }
         updateBubble(oldSecondary, secondary);
         scheduleFrame();
@@ -741,9 +740,9 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     public void absorb() {
         if (mode == Mode.HIDDEN) return;
-        width.setParams(0.32f, 0.58f);
-        height.setParams(0.32f, 0.58f);
-        float omega = (float) (2 * Math.PI / 0.32f);
+        width.setParams(motion.absorb.response, motion.absorb.damping);
+        height.setParams(motion.absorb.response, motion.absorb.damping);
+        float omega = (float) (2 * Math.PI / motion.absorb.response);
         width.impulse(width.target() * 0.10f * omega / 0.52f);
         height.impulse(dp(4) * omega / 0.52f);
         scheduleFrame();
@@ -857,11 +856,11 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private void regrowPillNow() {
         if (mode != Mode.COMPACT || mainIn == null) return;
-        width.animateTo(mainIn.content.desiredWidth(), 0.38f, 0.7f);
-        height.animateTo(pillH, 0.34f, 0.75f);
+        go(width, mainIn.content.desiredWidth(), motion.regrowWidth);
+        go(height, pillH, motion.regrowHeight);
         removeCallbacks(popBubble);
         if (secondary != null) postDelayed(popBubble, POP_DELAY_MS);
-        else split.animateTo(0f, 0.46f, 0.6f);
+        else go(split, 0f, motion.splitMerge);
         scheduleFrame();
     }
 
@@ -873,7 +872,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private void popBubbleNow() {
         if (mode != Mode.COMPACT || secondary == null) return;
-        split.animateTo(1f, 0.34f, 0.6f);
+        go(split, 1f, motion.bubblePop);
         scheduleFrame();
     }
 
@@ -906,8 +905,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         if (fromLeft) offsetX.impulse(dp(260));
         mainOut = null;
         mainIn = Layer.incoming(new CompactContent(p), now(), 150).slide(fromLeft ? -1 : 0);
-        width.animateTo(mainIn.content.desiredWidth(), 0.45f, 0.65f);
-        height.animateTo(pillH, 0.35f, 0.8f);
+        go(width, mainIn.content.desiredWidth(), motion.incomingWidth);
+        go(height, pillH, motion.pillHeight);
         host.onWindowHeightNeeded(compactWindowHeight());
     }
 
@@ -1136,7 +1135,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         } else {
             bubbleIn = Layer.shownLike(new BubbleContent(s), bubbleIn);
         }
-        if (mode == Mode.COMPACT && now() >= bubbleHoldUntil) split.animateTo(1f, 0.46f, 0.6f);
+        if (mode == Mode.COMPACT && now() >= bubbleHoldUntil) go(split, 1f, motion.splitMerge);
     }
 
     private void bump() {
@@ -1167,6 +1166,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             lastFrameNanos = 0;
             return;
         }
+        Spring.setDurationScale(Motion.durationScale());
         float dt = lastFrameNanos == 0 ? 1f / 120f : Math.min(1f / 30f, Math.max(0f, (frameTimeNanos - lastFrameNanos) / 1e9f));
         lastFrameNanos = frameTimeNanos;
         long t = now();
@@ -1230,9 +1230,9 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                     c.h.animateTo(c.targetH, 0.34f * speed, 0.9f);
                     if (flingBoost > 0f) c.cy.impulse(-dp(1400) * flingBoost);
                 } else {
-                    c.cy.animateTo(c.targetCy, 0.46f, 0.74f);
-                    c.w.animateTo(c.targetW, 0.40f, 0.76f);
-                    c.h.animateTo(c.targetH, 0.48f, 0.78f);
+                    go(c.cy, c.targetCy, motion.cardOpenY);
+                    go(c.w, c.targetW, motion.cardOpenW);
+                    go(c.h, c.targetH, motion.cardOpenH);
                 }
             }
             active |= !c.launched;
@@ -1414,7 +1414,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     }
 
 
-    private static final long ROLL_MS = 520;
+    private static final long ROLL_MS = 460;
     private static final int BUTTON_RED = 0xFFEE8E88;
     private static final java.util.regex.Pattern TIME_TEXT =
             java.util.regex.Pattern.compile("-?\\d{1,2}(:\\d{2}){1,2}(\\.\\d{2})?");
@@ -1466,6 +1466,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private static float easeOutBack(float t) {
         t = clamp01(t);
+        if (Motion.reduced()) return t > 0f ? 1f : 0f;
         float c1 = 1.25f, c3 = c1 + 1f, u = t - 1f;
         return 1f + c3 * u * u * u + c1 * u * u;
     }
@@ -1954,7 +1955,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     }
 
     private float contentAlpha(Card c, long t, float p) {
-        if (c.leaving) return 1f - easeInOut(clamp01((t - c.leaveAt) / 80f));
+        if (c.leaving) return 1f - easeInOut(clamp01((t - c.leaveAt) / 120f));
         return clamp01((p - 0.85f) / 0.15f) * clamp01((t - c.contentStart) / 150f);
     }
 
@@ -1972,7 +1973,9 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         } else {
             float glassTint = miuixStyle ? 0.46f : 0.54f;
             float tint = lerp(1f, glass ? (frost ? FROST_TINT : glassTint) : 0.92f, g);
-            int baseColor = miuixStyle ? (glass ? 0xFF0E0E10 : 0xFF141416) : (glass ? 0xFF1A1B1F : 0xFF1C1D21);
+            boolean iosStyle = st == com.pdlayer.dynamicisland.Settings.STYLE_IOS;
+            int baseColor = miuixStyle ? (glass ? 0xFF0E0E10 : 0xFF141416)
+                    : iosStyle && !glass ? 0xFF000000 : (glass ? 0xFF1A1B1F : 0xFF1C1D21);
             cardPaint.setColor(Colors.withAlpha(baseColor, tint));
             canvas.drawRoundRect(cardRect, r, r, cardPaint);
             if (frost && g > 0.003f) drawFrost(canvas, cardRect, r, c.body.h, g);
@@ -2559,7 +2562,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         if (bubbleText == null) {
             bubbleText = new TextPaint(Paint.ANTI_ALIAS_FLAG);
             bubbleText.setTypeface(Fonts.of(600));
-            bubbleText.setTextSize(sp(13.5f));
+            bubbleText.setTextSize(pillSp(13.5f));
             bubbleText.setFontFeatureSettings("tnum");
         }
         return bubbleText;
@@ -2703,8 +2706,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private static final long BTN_DOWN_MS = 110;
     private static final long BTN_UP_MS = 380;
-    private static final long SPLASH_MS = 750;
-    private static final long SPLASH_WIDE_MS = 1000;
+    private static final long SPLASH_MS = 500;
+    private static final long SPLASH_WIDE_MS = 500;
     private final Paint splashPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF splashRect = new RectF();
     private BlurMaskFilter splashGlow;
@@ -2740,6 +2743,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     }
 
     private static float easeOutCubic(float t) {
+        if (Motion.reduced()) return t > 0f ? 1f : 0f;
         t = clamp01(t);
         float i = 1f - t;
         return 1f - i * i * i;
@@ -2844,6 +2848,13 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 if (lx >= b.r.left - slop && lx <= b.r.right + slop && ly >= b.r.top - slop && ly <= b.r.bottom + slop) {
                     return b;
                 }
+            }
+            // Fallback: every button answers within at least a 48dp target around its centre.
+            float min = dp(48);
+            for (Btn b : buttons) {
+                float hx = Math.max(b.r.width(), min) / 2f;
+                float hy = Math.max(b.r.height(), min) / 2f;
+                if (Math.abs(lx - b.r.centerX()) <= hx && Math.abs(ly - b.r.centerY()) <= hy) return b;
             }
             return null;
         }
@@ -3173,6 +3184,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         }
 
         private void drawPillRipple(Canvas c, RectF pill, float x, float y, float alpha) {
+            if (Motion.reduced()) return;
             float t = (now() % RIPPLE_MS) / (float) RIPPLE_MS;
             float e = 1f - (1f - t) * (1f - t) * (1f - t);
             float grow = dp(1.5f) + dp(8) * e;
@@ -3260,7 +3272,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     }
 
     private static final int TORCH_OFF = 0xFF2C2C31;
-    private static final long TORCH_IGNITE_MS = 620;
+    private static final long TORCH_IGNITE_MS = 480;
     private static final long TORCH_FADE_MS = 460;
     private final Spring torchPos = new Spring(1f, 0.32f, 0.62f).setValueThreshold(0.001f);
     private boolean torchSeen;
@@ -3846,7 +3858,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     private static final float TWO_PI = (float) (Math.PI * 2.0);
 
 
-    private static final long FX_EASE_MS = 600;
+    private static final long FX_EASE_MS = 450;
     private static final long FX_COLOR_MS = 500;
     private static final long FLIP_MS = 340;
     private static final long WAVE_MS = 1150;
@@ -3892,6 +3904,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private static float easeInOut(float t) {
         t = clamp01(t);
+        if (Motion.reduced()) return t > 0f ? 1f : 0f;
+        if (Motion.oneUi()) return Motion.SINE_IN_OUT_80.getInterpolation(t);
         return t < 0.5f ? 4f * t * t * t : 1f - (float) Math.pow(-2f * t + 2f, 3) / 2f;
     }
 
@@ -4367,7 +4381,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             long at = pos < 0 ? -1 : pos + LYRIC_LEAD_MS;
             int idx = at < 0 ? -1 : lyrics.indexAt(at);
             float target = Math.max(0, idx);
-            if (Float.isNaN(lyricShown) || Math.abs(target - lyricShown) > 6f) {
+            if (Float.isNaN(lyricShown) || Math.abs(target - lyricShown) > 6f || Motion.reduced()) {
                 lyricShown = target;
             } else {
                 float dt = lyricFrameAt == 0 ? 0f : Math.min(0.05f, Math.max(0f, (nowT - lyricFrameAt) / 1000f));
@@ -4414,7 +4428,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             float out = current ? clamp01((end - at) / (float) BREAK_OUTRO_MS) : 1f;
             out = out * out * (3f - 2f * out);
             if (out <= 0.01f) return;
-            float breathe = current ? 1f + 0.08f * (float) Math.sin(nowT / 1000.0 * Math.PI * 1.25) : 1f;
+            float breathe = current && !Motion.reduced() ? 1f + 0.08f * (float) Math.sin(nowT / 1000.0 * Math.PI * 1.25) : 1f;
             float r = dp(3.6f) * (0.85f + 0.15f * hl) * breathe * (0.35f + 0.65f * out);
             float gap = dp(13f);
             float cx0 = left + dp(4f);
@@ -5337,6 +5351,13 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private float dp(float v) {
         return v * dp;
+    }
+
+    /** Text inside the fixed-height pill and bubble: follows the font size setting up to 130%, then stops growing. */
+    private float pillSp(float v) {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        float scale = Math.min(getResources().getConfiguration().fontScale, 1.3f);
+        return v * m.density * scale;
     }
 
     private float sp(float v) {

@@ -316,8 +316,9 @@ final class StatusBarIconFader {
     }
 
     private static final class Fade {
-        private static final PathInterpolator OUT = new PathInterpolator(0.4f, 0f, 1f, 1f);
-        private static final PathInterpolator IN = new PathInterpolator(0f, 0f, 0.2f, 1f);
+        // One UI: opacity changes use Linear, appearance uses the One UI Basic curve (0.22, 0.25, 0, 1).
+        private static final android.animation.TimeInterpolator OUT = new android.view.animation.LinearInterpolator();
+        private static final PathInterpolator IN = new PathInterpolator(0.22f, 0.25f, 0f, 1f);
         final View view;
         float target = 1f;
         ValueAnimator anim;
