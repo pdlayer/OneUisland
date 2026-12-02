@@ -21,7 +21,7 @@
             android:resource="@array/xposed_scope" />
         <provider
             android:name=".SettingsProvider"
-            android:authorities="dev.flexy.dynamicisland.settings"
+            android:authorities="com.pdlayer.dynamicisland.settings"
             android:exported="true" />
 
         <activity

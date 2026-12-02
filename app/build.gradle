@@ -3,16 +3,16 @@ plugins {
 }
 
 android {
-    namespace 'dev.flexy.dynamicisland'
+    namespace 'com.pdlayer.dynamicisland'
     compileSdk 36
 
     defaultConfig {
-        applicationId 'dev.flexy.dynamicisland'
+        applicationId 'com.pdlayer.dynamicisland'
         minSdk 35
         targetSdk 36
         versionCode 145
         versionName '1.4.5'
-        testInstrumentationRunner 'dev.flexy.dynamicisland.tests.RegressionRunner'
+        testInstrumentationRunner 'com.pdlayer.dynamicisland.tests.RegressionRunner'
     }
 
     buildTypes {

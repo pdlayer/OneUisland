@@ -20,7 +20,7 @@ This is a behavior probe, not a visual or Xposed integration test. Check light/d
 ./gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :app:assembleDebug :app:assembleDebugAndroidTest
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w dev.flexy.dynamicisland.test/dev.flexy.dynamicisland.tests.RegressionRunner
+adb shell am instrument -w com.pdlayer.dynamicisland.test/com.pdlayer.dynamicisland.tests.RegressionRunner
 ```
 
-Ожидаемый результат: `PASS: 169 regression checks`. Сохраняет тестовую отрисовку в `/sdcard/Android/data/dev.flexy.dynamicisland/files/progress-card.png`. Настоящие уведомления и пользовательские настройки не создаются и не меняются. Для применения обновлённого модуля после тестов достаточно отдельно перезапустить только SystemUI.
+Ожидаемый результат: `PASS: 169 regression checks`. Сохраняет тестовую отрисовку в `/sdcard/Android/data/com.pdlayer.dynamicisland/files/progress-card.png`. Настоящие уведомления и пользовательские настройки не создаются и не меняются. Для применения обновлённого модуля после тестов достаточно отдельно перезапустить только SystemUI.

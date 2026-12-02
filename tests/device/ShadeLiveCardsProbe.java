@@ -1,4 +1,4 @@
-package dev.flexy.dynamicisland.xposed;
+package com.pdlayer.dynamicisland.xposed;
 
 import android.app.Notification;
 import android.content.Context;

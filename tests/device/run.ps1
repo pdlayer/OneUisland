@@ -32,7 +32,7 @@ try {
     Invoke-Checked $adb @('shell', 'rm', '-f', $remoteJar)
     Invoke-Checked $adb @('push', "$probeRoot/probe-dex.jar", $remoteJar)
     Invoke-Checked $adb @('shell', 'chmod', '444', $remoteJar)
-    Invoke-Checked $adb @('shell', "CLASSPATH=$remoteJar app_process /system/bin dev.flexy.dynamicisland.xposed.ShadeLiveCardsProbe")
+    Invoke-Checked $adb @('shell', "CLASSPATH=$remoteJar app_process /system/bin com.pdlayer.dynamicisland.xposed.ShadeLiveCardsProbe")
 } finally {
     & $adb shell rm -f $remoteJar
     $env:JAVA_HOME = $previousJavaRoot
