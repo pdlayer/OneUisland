@@ -67,6 +67,14 @@ final class IslandSettings {
         return values.getBoolean(Settings.SPOTIFY_RECENTS, Settings.DEF_SPOTIFY_RECENTS);
     }
 
+    static boolean liquidRefraction() {
+        return values.getBoolean(Settings.LIQUID_REFRACTION, Settings.DEF_LIQUID_REFRACTION);
+    }
+
+    static boolean payments() {
+        return values.getBoolean(Settings.PAYMENTS, Settings.DEF_PAYMENTS);
+    }
+
     static boolean alarm() {
         return values.getBoolean(Settings.ALARM, Settings.DEF_ALARM);
     }

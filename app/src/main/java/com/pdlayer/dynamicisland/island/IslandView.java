@@ -3,6 +3,7 @@ package com.pdlayer.dynamicisland.island;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.BlurMaskFilter;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -309,6 +310,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         return st == com.pdlayer.dynamicisland.Settings.STYLE_IOS || st == com.pdlayer.dynamicisland.Settings.STYLE_IOS26;
     }
 
+    private Backdrop backdrop;
+    private final LiquidGlassShader liquid = new LiquidGlassShader();
     private final Paint lgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final android.graphics.Matrix lgMatrix = new android.graphics.Matrix();
     private LinearGradient lgSheen;
@@ -1431,6 +1434,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             IslandItem it = mainIn.content.item;
             if (it.trailing == IslandItem.Trailing.WAVEFORM) waveItem = it;
             need |= it.pulsingDot;
+            need |= it.payState > 0 && (it.payState != PaySource.DONE || System.currentTimeMillis() - it.payAt < 1600
+                    || now() - payTrailAt < 400);
         }
         IslandItem detailed = detailedBubbleItem();
         if (waveItem == null && detailed != null && detailed.trailing == IslandItem.Trailing.WAVEFORM) waveItem = detailed;
@@ -1445,7 +1450,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         for (Card c : cards) {
             need |= c.item.pulsingDot;
             need |= recAnimating(c.item) || runningStopwatch(c.item);
-            need |= mode == Mode.EXPANDED && (c.item.isMedia || c.item.iconRight);
+            need |= mode == Mode.EXPANDED && (c.item.isMedia || c.item.iconRight || c.item.payState > 0);
         }
         if (mainIn != null && mainIn.content.item.isMedia) {
             MediaFx fx = mediaFxByKey.get(mainIn.content.item.key);
@@ -2084,7 +2089,21 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         boolean frost = glass && IslandSettings.frostedCards();
         float g = clamp01((p - 0.82f) / 0.18f);
         if (ios26) {
-            drawLiquidGlass(canvas, cardRect, r, clamp01((p - 0.6f) / 0.4f), blur != null && blur.available());
+            float lg = clamp01((p - 0.6f) / 0.4f);
+            Bitmap frame = null;
+            if (IslandSettings.liquidRefraction()) {
+                if (backdrop == null) backdrop = new Backdrop(this);
+                backdrop.request();
+                frame = backdrop.frame();
+            }
+            if (frame != null && !frame.isRecycled()) {
+                // real glass: the screen under the card, bent at the edges; materializes with the expansion
+                if (lg < 1f) drawLiquidGlass(canvas, cardRect, r, 0f, false);
+                liquid.draw(canvas, cards.indexOf(c), cardRect, r, lg, frame,
+                        backdrop.frameX(), backdrop.frameY(), getResources().getDisplayMetrics().density);
+            } else {
+                drawLiquidGlass(canvas, cardRect, r, lg, blur != null && blur.available());
+            }
         } else if (iosStyle) {
             cardPaint.setColor(0xFF000000);
             canvas.drawRoundRect(cardRect, r, r, cardPaint);
@@ -2202,7 +2221,207 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         item.icon.setColorFilter(null);
     }
 
+    private final Paint payPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF payArc = new RectF();
+
+    /**
+     * Pill icon for a payment. Tap / waiting: contactless arcs light up in a wave (the outer arc turns green
+     * while waiting for the bank). Done: the bank icon pops in, then a green check badge pops on its corner.
+     */
+    private void drawPayLeading(Canvas c, IslandItem item, float left, float midY, float size, float alpha) {
+        long t = System.currentTimeMillis();
+        boolean reduced = Motion.reduced();
+        if (item.payState == PaySource.DONE) {
+            float k = reduced ? 1f : clamp01((t - item.payAt) / 420f);
+            float arcsOut = reduced ? 1f : clamp01((t - item.payAt) / 220f);
+            if (arcsOut < 1f) drawPayArcs(c, item, left, midY, size, alpha * (1f - arcsOut), t, true);
+            if (item.icon != null && item.iconIsImage) {
+                float s2 = size * (0.6f + 0.4f * easeOutBack(k));
+                float l = left + (size - s2) / 2f;
+                drawDrawable(c, item.icon, true, 0, l, midY - s2 / 2f, s2, alpha * clamp01(k * 2f), s2 * 0.26f);
+            }
+            float bk = reduced ? 1f : clamp01((t - item.payAt - 180) / 320f);
+            if (bk <= 0f) return;
+            boolean bigBadge = item.icon == null || !item.iconIsImage;
+            float br = (bigBadge ? size * 0.5f : size * 0.27f) * easeOutBack(bk);
+            float bx = bigBadge ? left + size / 2f : left + size - br * 0.55f;
+            float by = bigBadge ? midY : midY + size / 2f - br * 0.55f;
+            payPaint.setStyle(Paint.Style.FILL);
+            if (!bigBadge) {
+                payPaint.setColor(Colors.withAlpha(0xFF000000, alpha));
+                c.drawCircle(bx, by, br + dp(1.2f), payPaint);
+            }
+            payPaint.setColor(Colors.withAlpha(PaySource.ACCENT, alpha));
+            c.drawCircle(bx, by, br, payPaint);
+            float tk = reduced ? 1f : clamp01((t - item.payAt - 320) / 260f);
+            if (tk > 0f) {
+                payPaint.setStyle(Paint.Style.STROKE);
+                payPaint.setStrokeCap(Paint.Cap.ROUND);
+                payPaint.setStrokeJoin(Paint.Join.ROUND);
+                payPaint.setStrokeWidth(Math.max(dp(1.2f), br * 0.3f));
+                payPaint.setColor(Colors.withAlpha(0xFFFFFFFF, alpha));
+                float ax = bx - br * 0.45f, ay = by + br * 0.02f;
+                float mx = bx - br * 0.12f, my = by + br * 0.36f;
+                float ex = bx + br * 0.48f, ey = by - br * 0.32f;
+                float first = clamp01(tk / 0.4f), second = clamp01((tk - 0.4f) / 0.6f);
+                c.drawLine(ax, ay, ax + (mx - ax) * first, ay + (my - ay) * first, payPaint);
+                if (second > 0f) c.drawLine(mx, my, mx + (ex - mx) * second, my + (ey - my) * second, payPaint);
+            }
+            return;
+        }
+        drawPayArcs(c, item, left, midY, size, alpha, t, false);
+    }
+
+    private void drawPayArcs(Canvas c, IslandItem item, float left, float midY, float size, float alpha, long t, boolean green) {
+        boolean reduced = Motion.reduced();
+        payPaint.setStyle(Paint.Style.STROKE);
+        payPaint.setStrokeCap(Paint.Cap.ROUND);
+        payPaint.setStrokeWidth(size * 0.11f);
+        float cx = left + size * 0.22f;
+        float toGreen = green ? 1f : item.payState == PaySource.WAIT ? (reduced ? 1f : clamp01((t - item.payAt) / 400f)) : 0f;
+        for (int k = 1; k <= 3; k++) {
+            float rad = size * 0.25f * k;
+            float ph = reduced ? 1f : 0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 2.4 - k * 0.9);
+            float a = item.payState == PaySource.TAP ? 0.3f + 0.7f * ph : 0.45f + 0.55f * ph;
+            // the green climbs from the outer arc inwards while waiting for the bank
+            float g = clamp01(toGreen * 3f - (3 - k));
+            payPaint.setColor(Colors.withAlpha(payMix(0xFFFFFFFF, PaySource.ACCENT, g), alpha * a));
+            payArc.set(cx - rad, midY - rad, cx + rad, midY + rad);
+            c.drawArc(payArc, -50f, 100f, false, payPaint);
+        }
+    }
+
+    private final java.util.HashMap<String, PayBody> payBodies = new java.util.HashMap<>();
+    private RadialGradient payGlowWhite;
+    private RadialGradient payGlowGreen;
+    private final android.graphics.Matrix payGlowMatrix = new android.graphics.Matrix();
+    private final Paint payGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path payClip = new Path();
+    private String payTrailKey;
+    private String payTrailCur;
+    private String payTrailPrev;
+    private long payTrailAt;
+    private static final String PAY_DOTS = "\u0000dots";
+
+    private static int payMix(int a, int b, float t) {
+        t = clamp01(t);
+        int aa = a >>> 24, ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
+        int ba = b >>> 24, br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF;
+        return (Math.round(aa + (ba - aa) * t) << 24) | (Math.round(ar + (br - ar) * t) << 16)
+                | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t);
+    }
+
+    /** Soft radial light; white or green, scaled with a matrix so no shader is allocated per frame. */
+    private void drawPayGlow(Canvas c, float cx, float cy, float radius, boolean green, float alpha) {
+        if (alpha <= 0.003f || radius <= 0f) return;
+        if (payGlowWhite == null) {
+            payGlowWhite = new RadialGradient(0f, 0f, 1f, new int[] {0xFFFFFFFF, 0x55FFFFFF, 0x00FFFFFF},
+                    new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+            payGlowGreen = new RadialGradient(0f, 0f, 1f, new int[] {0xFF34C759, 0x5534C759, 0x0034C759},
+                    new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+        }
+        RadialGradient g = green ? payGlowGreen : payGlowWhite;
+        payGlowMatrix.setScale(radius, radius);
+        payGlowMatrix.postTranslate(cx, cy);
+        g.setLocalMatrix(payGlowMatrix);
+        payGlowPaint.setShader(g);
+        payGlowPaint.setAlpha(Math.round(255 * clamp01(alpha)));
+        c.drawCircle(cx, cy, radius, payGlowPaint);
+    }
+
+    /**
+     * Light inside the pill, clipped to it. Tap: white glow breathing behind the contactless arcs.
+     * Waiting: the glow turns green. Done: a green flash spreads from the icon across the pill, then a faint
+     * green tint stays while the result is shown.
+     */
+    private void drawPayPillGlow(Canvas c, IslandItem item, RectF s, float iconCx, float alpha) {
+        long t = System.currentTimeMillis();
+        boolean reduced = Motion.reduced();
+        int save = c.save();
+        payClip.rewind();
+        payClip.addRoundRect(s, s.height() / 2f, s.height() / 2f, Path.Direction.CW);
+        c.clipPath(payClip);
+        float cy = s.centerY();
+        if (item.payState == PaySource.DONE) {
+            float k = reduced ? 1f : clamp01((t - item.payAt) / 900f);
+            float e = 1f - (1f - k) * (1f - k) * (1f - k);
+            float radius = s.height() + (s.width() * 1.1f - s.height()) * e;
+            drawPayGlow(c, iconCx, cy, radius, true, alpha * (0.62f * (1f - k) + 0.16f));
+        } else {
+            float breathe = reduced ? 0.5f : 0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 1.4);
+            float toGreen = item.payState == PaySource.WAIT ? (reduced ? 1f : clamp01((t - item.payAt) / 400f)) : 0f;
+            float r = s.height() * (1.3f + 0.25f * breathe);
+            float a = alpha * (0.16f + 0.16f * breathe);
+            drawPayGlow(c, iconCx, cy, r, false, a * (1f - toGreen));
+            drawPayGlow(c, iconCx, cy, r, true, a * toGreen);
+        }
+        c.restoreToCount(save);
+    }
+
+    /**
+     * Trailing slot of a payment pill. When it changes (status -> dots -> amount) the old one slides up and
+     * fades out, then the new one slides in from below (One UI: text never overlaps). The amount arrives
+     * green and settles to white.
+     */
+    private void drawPayTrailing(Canvas c, IslandItem item, String text, float right, float midY, float w, float alpha) {
+        String repr = item.payState == PaySource.WAIT ? PAY_DOTS : text;
+        long t = now();
+        if (!item.key.equals(payTrailKey)) {
+            payTrailKey = item.key;
+            payTrailCur = repr;
+            payTrailPrev = null;
+            payTrailAt = 0;
+        } else if (repr != null && !repr.equals(payTrailCur)) {
+            payTrailPrev = payTrailCur;
+            payTrailCur = repr;
+            payTrailAt = t;
+        }
+        float k = payTrailPrev == null || Motion.reduced() ? 1f : clamp01((t - payTrailAt) / 360f);
+        if (k >= 1f) payTrailPrev = null;
+        float out = clamp01(k / 0.4f);
+        float in = clamp01((k - 0.35f) / 0.65f);
+        float shift = dp(7);
+        if (payTrailPrev != null) {
+            drawPayTrailPart(c, item, payTrailPrev, right, midY - shift * out, w, alpha * (1f - out), false);
+        }
+        drawPayTrailPart(c, item, payTrailCur, right, midY + shift * (1f - easeOutCubic(in)), w, alpha * in, true);
+    }
+
+    private void drawPayTrailPart(Canvas c, IslandItem item, String repr, float right, float midY, float w, float alpha,
+                                  boolean current) {
+        if (repr == null || alpha <= 0.003f) return;
+        if (PAY_DOTS.equals(repr)) {
+            drawPayDots(c, right - Math.max(w, dp(22)), right, midY, alpha);
+            return;
+        }
+        int color = 0xFFFFFFFF;
+        if (current && item.payState == PaySource.DONE) {
+            float k = Motion.reduced() ? 1f : clamp01((System.currentTimeMillis() - item.payAt - 500) / 900f);
+            color = payMix(PaySource.ACCENT, 0xFFFFFFFF, k);
+        }
+        trailPaint.setColor(Colors.withAlpha(color, alpha));
+        Paint.FontMetrics fm = trailPaint.getFontMetrics();
+        c.drawText(repr, right - trailPaint.measureText(repr), midY - (fm.ascent + fm.descent) / 2f, trailPaint);
+    }
+
+    /** Waiting for the bank: three dots that brighten one after another, in the trailing slot. */
+    private void drawPayDots(Canvas c, float left, float right, float midY, float alpha) {
+        long t = System.currentTimeMillis();
+        float r = dp(2.4f);
+        float step = (right - left - r * 2f) / 2f;
+        payPaint.setStyle(Paint.Style.FILL);
+        for (int k = 0; k < 3; k++) {
+            float ph = Motion.reduced() ? 0.5f : 0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 2.2 - k * 0.9);
+            payPaint.setColor(Colors.withAlpha(PaySource.ACCENT, alpha * (0.3f + 0.7f * ph)));
+            c.drawCircle(left + r + k * step, midY, r * (0.8f + 0.2f * ph), payPaint);
+        }
+    }
+
     private void drawLeading(Canvas c, IslandItem item, float left, float midY, float size, float alpha) {
+        if (item.payState > 0) {
+            drawPayLeading(c, item, left, midY, size, alpha);
+            return;
+        }
         if (item.pulsingDot) {
             float phase = (SystemClock.uptimeMillis() % 1100) / 1100f;
             float pa = 0.55f + 0.45f * (0.5f + 0.5f * (float) Math.cos(phase * Math.PI * 2));
@@ -2289,6 +2508,10 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         switch (item.trailing) {
             case TEXT:
             case CHRONOMETER: {
+                if (item.payState > 0) {
+                    drawPayTrailing(c, item, text, right, midY, w, alpha);
+                    break;
+                }
                 if (text == null) return;
                 int tc = item.trailingColor != 0 ? item.trailingColor
                         : item.kind == IslandItem.Kind.CALL ? item.accent : 0xFFFFFFFF;
@@ -2549,6 +2772,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 }
                 return;
             }
+            if (item.payState > 0) drawPayPillGlow(c, item, s, s.left + padding + lead / 2f, alpha);
             drawLeadingMono(c, item, s.left + padding, midY, lead, alpha);
             if (trailW > 0) drawTrailing(c, item, trailText, s.right - padding, midY, trailW, alpha);
         }
@@ -2762,6 +2986,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private CardBody makeBody(IslandItem it, float w, boolean shadeCard) {
         if (it.isMedia) return new MediaBody(it, w);
+        if (it.payState > 0) return new PayBody(it, w);
         if (it.claude) return new ClaudeBody(it, w);
         if (it.torch) return new TorchBody(it, w);
         if (it.alert) return new AlertBody(it, w);
@@ -2967,6 +3192,242 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private int frostBg(Btn b) {
         return b.bg == 0xFF3A3A3C && frostOn() ? FROST_BUTTON : b.bg;
+    }
+
+    /**
+     * Card payment, laid out like a bank transaction row so it matches the other island cards:
+     * icon on the left, merchant and bank on two lines, amount and balance on the right.
+     * Tap / waiting: the icon is a contactless badge that pulses, the right side shows three dots.
+     * Done: the bank icon gets a small green check badge that draws itself.
+     */
+    private final class PayBody extends CardBody {
+        final float inset = dp(16);
+        final float iconSize = dp(40);
+        final TextPaint titleP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        final TextPaint subP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        final TextPaint amountP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Path check = new Path();
+        final Path checkPart = new Path();
+        final android.graphics.PathMeasure measure = new android.graphics.PathMeasure();
+        final RectF arc = new RectF();
+        final boolean done;
+        String title;
+        String sub;
+        String amount;
+        String balance;
+
+        PayBody prev;
+        long bornAt;
+
+        PayBody(IslandItem item, float w) {
+            super(item, w);
+            done = item.payState == PaySource.DONE && item.pay != null;
+            if (payBodies.size() > 8) payBodies.clear();
+            PayBody old = payBodies.put(item.key, this);
+            if (old != null && old.item.payState != item.payState) {
+                prev = old;
+                prev.prev = null;
+                bornAt = now();
+            }
+            titleP.setTypeface(Fonts.of(600));
+            titleP.setTextSize(sp(16f));
+            subP.setTypeface(Fonts.of(400));
+            subP.setTextSize(sp(13f));
+            amountP.setTypeface(Fonts.of(700));
+            amountP.setTextSize(sp(17f));
+            amountP.setFontFeatureSettings("tnum");
+            amountP.setTextAlign(Paint.Align.RIGHT);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+            float textLeft = inset + iconSize + dp(12);
+            float right = w - inset;
+            if (done) {
+                PayParser.Charge ch = item.pay;
+                amount = ch.amountText();
+                balance = ch.balance;
+                float rightW = Math.max(amountP.measureText(amount), balance != null ? subP.measureText(balance) : 0f);
+                float textW = Math.max(dp(40), right - rightW - dp(12) - textLeft);
+                String bank = item.appName != null ? item.appName.toString() : "Оплата";
+                title = TextUtils.ellipsize(ch.merchant != null ? ch.merchant : bank, titleP, textW, TextUtils.TruncateAt.END).toString();
+                String s2 = ch.merchant != null ? bank : "Покупка";
+                if (ch.card != null) s2 += "  \u00B7  \u2022" + ch.card;
+                sub = TextUtils.ellipsize(s2, subP, textW, TextUtils.TruncateAt.END).toString();
+            } else {
+                float textW = Math.max(dp(40), right - dp(36) - textLeft);
+                title = TextUtils.ellipsize(item.payState == PaySource.TAP ? "Оплата" : "Оплачено", titleP, textW, TextUtils.TruncateAt.END).toString();
+                sub = TextUtils.ellipsize(item.payState == PaySource.TAP ? "Держите телефон у терминала" : "Ждём уведомление банка",
+                        subP, textW, TextUtils.TruncateAt.END).toString();
+            }
+            h = inset * 2 + iconSize + dp(4);
+        }
+
+        @Override
+        void draw(Canvas c, float x, float y, float alpha, long el) {
+            if (alpha <= 0.01f) return;
+            drawWash(c, x, y, alpha);
+            if (prev != null) {
+                // previous state fades out first, then this one comes in (text never overlaps)
+                float k = Motion.reduced() ? 1f : clamp01((now() - bornAt) / 420f);
+                float out = clamp01(k / 0.4f);
+                if (out < 1f) prev.drawContent(c, x, y, alpha * (1f - out), Long.MAX_VALUE / 4);
+                float in = clamp01((k - 0.35f) / 0.65f);
+                if (k >= 1f) prev = null;
+                else scheduleFrame();
+                drawContent(c, x, y, alpha * in, (long) (in * 600));
+                return;
+            }
+            drawContent(c, x, y, alpha, el);
+        }
+
+        /**
+         * Colour in the card. Tap: white light breathing behind the contactless badge. Waiting: it turns green.
+         * Done: a green wash spreads from the bank icon over the card, then a faint green tint remains.
+         */
+        private void drawWash(Canvas c, float x, float y, float alpha) {
+            long t = System.currentTimeMillis();
+            boolean reduced = Motion.reduced();
+            float cx = x + inset + iconSize / 2f, cy = y + h / 2f;
+            if (done) {
+                float k = reduced ? 1f : clamp01((t - item.payAt) / 1100f);
+                float e = 1f - (1f - k) * (1f - k) * (1f - k);
+                drawPayGlow(c, cx, cy, iconSize + (w * 1.2f - iconSize) * e, true, alpha * (0.5f * (1f - k) + 0.14f));
+                if (k < 1f) scheduleFrame();
+            } else {
+                float b = reduced ? 0.5f : 0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 1.4);
+                float g = item.payState == PaySource.WAIT ? (reduced ? 1f : clamp01((t - item.payAt) / 400f)) : 0f;
+                float r = iconSize * (1.5f + 0.4f * b);
+                float a = alpha * (0.18f + 0.14f * b);
+                drawPayGlow(c, cx, cy, r, false, a * (1f - g));
+                drawPayGlow(c, cx, cy, r, true, a * g);
+            }
+        }
+
+        void drawContent(Canvas c, float x, float y, float alpha, long el) {
+            if (alpha <= 0.01f) return;
+            // Rows come in one after another (icon, text, amount), each sliding up 8dp as it fades in.
+            float r0 = rowAlpha(el, 0), r1 = rowAlpha(el, 1), r2 = rowAlpha(el, 2);
+            float a0 = alpha * r0, a1 = alpha * r1, a2 = alpha * r2;
+            boolean glass = glassActive();
+            shadow(titleP, glass);
+            shadow(subP, glass);
+            shadow(amountP, glass);
+            float subAlpha = glass ? 0.82f : 0.6f;
+            float left = x + inset;
+            float cy = y + h / 2f;
+            float iconTop = cy - iconSize / 2f + (1f - r0) * dp(8);
+            long t = now();
+            if (done) {
+                Drawable icon = item.cardIcon != null ? item.cardIcon : item.icon;
+                float pop = 0.7f + 0.3f * easeOutBack(r0);
+                float s2 = iconSize * pop;
+                float il = left + (iconSize - s2) / 2f, it = iconTop + (iconSize - s2) / 2f;
+                if (icon != null && item.iconIsImage) {
+                    drawDrawable(c, icon, true, 0, il, it, s2, a0, s2 * 0.26f);
+                } else {
+                    drawContactless(c, left, iconTop, a0, 1f, glass);
+                }
+                drawCheckBadge(c, left + iconSize - dp(4), iconTop + iconSize - dp(4), dp(9), a0, el);
+            } else {
+                float pulse = Motion.reduced() ? 1f : 0.55f + 0.45f * (0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 1.4));
+                drawContactless(c, left, iconTop, a0, pulse, glass);
+            }
+            float textLeft = left + iconSize + dp(12);
+            Paint.FontMetrics tf = titleP.getFontMetrics();
+            Paint.FontMetrics sf = subP.getFontMetrics();
+            float d1 = (1f - r1) * dp(8);
+            float titleBase = cy - dp(2) - tf.descent + d1;
+            float subBase = cy + dp(2) - sf.ascent + d1;
+            titleP.setColor(Colors.withAlpha(0xFFFFFFFF, a1));
+            c.drawText(title, textLeft, titleBase, titleP);
+            subP.setColor(Colors.withAlpha(0xFFFFFFFF, a1 * subAlpha));
+            c.drawText(sub, textLeft, subBase, subP);
+            float right = x + w - inset;
+            if (done) {
+                float d2 = (1f - r2) * dp(10);
+                float settle = Motion.reduced() ? 1f : clamp01((System.currentTimeMillis() - item.payAt - 500) / 900f);
+                amountP.setColor(Colors.withAlpha(payMix(PaySource.ACCENT, 0xFFFFFFFF, settle), a2));
+                if (settle < 1f) scheduleFrame();
+                Paint.FontMetrics af = amountP.getFontMetrics();
+                float amountBase = balance != null ? titleBase - d1 + d2 : cy - (af.ascent + af.descent) / 2f + d2;
+                c.drawText(amount, right, amountBase, amountP);
+                if (balance != null) {
+                    subP.setTextAlign(Paint.Align.RIGHT);
+                    subP.setColor(Colors.withAlpha(0xFFFFFFFF, a2 * subAlpha));
+                    c.drawText(balance, right, subBase - d1 + d2, subP);
+                    subP.setTextAlign(Paint.Align.LEFT);
+                }
+                if (r2 < 1f) scheduleFrame();
+            } else {
+                drawDots(c, right, cy, a1, t);
+                scheduleFrame();
+            }
+        }
+
+        /** On glass the card is see-through, so text gets a soft dark shadow to stay readable. */
+        private void shadow(Paint p, boolean on) {
+            if (on) p.setShadowLayer(dp(4), 0f, dp(1), 0x99000000);
+            else p.clearShadowLayer();
+        }
+
+        /** Dark round badge with the contactless arcs centred in it. */
+        private void drawContactless(Canvas c, float left, float top, float alpha, float pulse, boolean glass) {
+            float r = iconSize / 2f;
+            float cx = left + r, cy = top + r;
+            fill.setColor(Colors.withAlpha(glass ? 0x66000000 : 0xFF2C2C2E, alpha));
+            c.drawCircle(cx, cy, r, fill);
+            stroke.setStrokeWidth(dp(2.2f));
+            float ox = cx - r * 0.34f;
+            for (int k = 1; k <= 3; k++) {
+                float rad = r * 0.26f * k;
+                float ka = item.payState == PaySource.TAP && !Motion.reduced()
+                        ? clamp01(pulse + 0.25f - k * 0.12f) : pulse;
+                stroke.setColor(Colors.withAlpha(0xFFFFFFFF, alpha * ka));
+                arc.set(ox - rad, cy - rad, ox + rad, cy + rad);
+                c.drawArc(arc, -50f, 100f, false, stroke);
+            }
+        }
+
+        /** Green badge; circle fills in 0-280 ms, the tick draws 200-520 ms after the content appears. */
+        private void drawCheckBadge(Canvas c, float cx, float cy, float r, float alpha, long el) {
+            float pc = Motion.reduced() ? 1f : clamp01(el / 280f);
+            float pt = Motion.reduced() ? 1f : clamp01((el - 200) / 320f);
+            pc = 1f - (1f - pc) * (1f - pc) * (1f - pc);
+            pt = 1f - (1f - pt) * (1f - pt) * (1f - pt);
+            if (pc <= 0f) {
+                scheduleFrame();
+                return;
+            }
+            fill.setColor(Colors.withAlpha(0xFF1C1D21, alpha));
+            c.drawCircle(cx, cy, (r + dp(2)) * pc, fill);
+            fill.setColor(Colors.withAlpha(PaySource.ACCENT, alpha));
+            c.drawCircle(cx, cy, r * pc, fill);
+            if (pt > 0f) {
+                check.rewind();
+                check.moveTo(cx - r * 0.45f, cy + r * 0.02f);
+                check.lineTo(cx - r * 0.12f, cy + r * 0.36f);
+                check.lineTo(cx + r * 0.48f, cy - r * 0.32f);
+                measure.setPath(check, false);
+                checkPart.rewind();
+                measure.getSegment(0f, measure.getLength() * pt, checkPart, true);
+                stroke.setStrokeWidth(dp(2f));
+                stroke.setColor(Colors.withAlpha(0xFFFFFFFF, alpha));
+                c.drawPath(checkPart, stroke);
+            }
+            if (pc < 1f || pt < 1f) scheduleFrame();
+        }
+
+        /** Three dots that brighten one after another, right-aligned. */
+        private void drawDots(Canvas c, float right, float cy, float alpha, long t) {
+            float r = dp(3f), gap = dp(9f);
+            for (int k = 0; k < 3; k++) {
+                float phase = Motion.reduced() ? 0.5f : 0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 2.2 - k * 0.9);
+                fill.setColor(Colors.withAlpha(0xFFFFFFFF, alpha * (0.25f + 0.65f * phase)));
+                c.drawCircle(right - r - (2 - k) * gap, cy, r, fill);
+            }
+        }
     }
 
     private abstract class CardBody {

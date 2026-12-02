@@ -111,6 +111,27 @@ public final class SettingsActivity extends Activity {
         toggle(cards, "Recent Spotify playlists", Settings.SPOTIFY_RECENTS, Settings.DEF_SPOTIFY_RECENTS);
         toggle(cards, "Synced lyrics (LRCLIB, uses internet)", Settings.LYRICS, Settings.DEF_LYRICS);
         toggle(cards, "Alarm (countdown 15 min before, ringing alarm)", Settings.ALARM, Settings.DEF_ALARM);
+        toggle(cards, "Liquid Glass refraction (iOS 26 style, beta: samples the screen under cards)", Settings.LIQUID_REFRACTION, Settings.DEF_LIQUID_REFRACTION);
+        toggle(cards, "Payments (NFC tap + bank notification)", Settings.PAYMENTS, Settings.DEF_PAYMENTS);
+        android.widget.EditText payText = new android.widget.EditText(this);
+        payText.setHint("Bank notification text for the test (optional)");
+        payText.setTextColor(text);
+        payText.setHintTextColor(0x88888888);
+        payText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        cards.addView(payText);
+        Button payTest = new Button(this);
+        payTest.setText("Test payment");
+        payTest.setAllCaps(false);
+        payTest.setOnClickListener(v -> {
+            android.content.Intent i = new android.content.Intent("com.pdlayer.dynamicisland.PAY_TEST")
+                    .setPackage("com.android.systemui")
+                    .putExtra("title", "Test bank")
+                    .putExtra("text", payText.getText().toString());
+            android.app.BroadcastOptions o = android.app.BroadcastOptions.makeBasic();
+            o.setShareIdentityEnabled(true);
+            sendBroadcast(i, null, o.toBundle());
+        });
+        cards.addView(payTest);
 
         gap(root);
         LinearLayout alerts = group(root, "Alerts");
