@@ -2866,6 +2866,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private static void drawButtonGlyph(Canvas c, Btn b, float cx, float cy, float size, Paint paint) {
         if (b.morph >= 0f) Glyphs.drawPlayPause(c, cx, cy, size, b.morph, paint);
+        else if (b.glyph == Glyphs.SHARE) Glyphs.drawShare(c, cx, cy, size, paint);
         else Glyphs.draw(c, b.glyph, cx, cy, size, paint);
     }
 
@@ -4426,6 +4427,25 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             barLeft = pad + smallPaint.measureText("00:00") + dp(10);
             barRight = w - pad - smallPaint.measureText(totalText) - dp(10);
             float span = w - pad * 2;
+            // Share (cover image + track link) in the slot reserved at the right of the title row.
+            Btn share = new Btn();
+            share.glyph = Glyphs.SHARE;
+            share.circle = true;
+            share.bg = 0x24FFFFFF;
+            share.run = () -> {
+                if (Dragout.share(IslandView.this, item)) {
+                    collapse();
+                    try {
+                        Object sbm = getContext().getSystemService("statusbar");
+                        sbm.getClass().getMethod("collapsePanels").invoke(sbm);
+                    } catch (Throwable ignored) {
+                        // shade may already be closed or the hidden API unavailable
+                    }
+                }
+            };
+            float shareTop = pad + (art - tile) / 2f;
+            share.r.set(w - pad - tile, shareTop, w - pad, shareTop + tile);
+            buttons.add(share);
             if (item.mediaCustom.size() > 0) addCustom(item.mediaCustom.get(0), pad + span * 0.08f);
             addControl(Glyphs.PREV, pad + span * 0.30f, item.mediaPrev, false);
             Runnable pp = item.mediaPlayPause == null ? null : () -> {

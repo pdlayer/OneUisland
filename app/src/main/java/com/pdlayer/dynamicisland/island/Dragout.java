@@ -60,6 +60,39 @@ final class Dragout {
         }
     }
 
+    /** System share sheet with the same payload as drag (for apps like Telegram that ignore drops). */
+    static boolean share(View v, IslandItem item) {
+        CharSequence text = text(item);
+        Uri uri = item.shareUri;
+        if (uri == null) uri = imageUri(v, item.art);
+        if (uri == null && text == null) return false;
+        Intent send = new Intent(Intent.ACTION_SEND);
+        if (uri != null) {
+            String type = null;
+            try {
+                type = v.getContext().getContentResolver().getType(uri);
+            } catch (Throwable ignored) {
+                // type is optional; fall back below
+            }
+            send.setType(type != null ? type : "image/*");
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.setClipData(ClipData.newRawUri(null, uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } else {
+            send.setType("text/plain");
+        }
+        if (text != null) send.putExtra(Intent.EXTRA_TEXT, text.toString());
+        Intent chooser = Intent.createChooser(send, null);
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            v.getContext().startActivity(chooser);
+            return true;
+        } catch (Throwable t) {
+            XLog.e("share failed", t);
+            return false;
+        }
+    }
+
     static CharSequence text(IslandItem item) {
         if (item.shareText != null && item.shareText.length() > 0) return item.shareText;
         for (CharSequence s : new CharSequence[] {item.title, item.subtitle, item.detail}) {

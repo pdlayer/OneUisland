@@ -17,6 +17,7 @@ final class Glyphs {
     static final int HANGUP = 9;
     static final int SPEAKER = 10;
     static final int ACCEPT = 11;
+    static final int SHARE = 12;
 
     private static final Path PATH = new Path();
     private static final RectF R = new RectF();
@@ -163,6 +164,26 @@ final class Glyphs {
         }
         paint.setStyle(Paint.Style.FILL);
         paint.setStrokeWidth(0f);
+    }
+
+    /** Android share glyph: three dots joined by two lines. */
+    static void drawShare(Canvas c, float cx, float cy, float size, Paint paint) {
+        float r = size * 0.13f;
+        float ax = cx + size * 0.26f, ay = cy - size * 0.30f;
+        float bx = cx - size * 0.26f, by = cy;
+        float dx = cx + size * 0.26f, dy = cy + size * 0.30f;
+        Paint.Style style = paint.getStyle();
+        float sw = paint.getStrokeWidth();
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(size * 0.08f);
+        c.drawLine(bx, by, ax, ay, paint);
+        c.drawLine(bx, by, dx, dy, paint);
+        paint.setStyle(Paint.Style.FILL);
+        c.drawCircle(ax, ay, r, paint);
+        c.drawCircle(bx, by, r, paint);
+        c.drawCircle(dx, dy, r, paint);
+        paint.setStyle(style);
+        paint.setStrokeWidth(sw);
     }
 
     /**
