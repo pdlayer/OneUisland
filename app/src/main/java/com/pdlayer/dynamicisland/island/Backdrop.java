@@ -24,8 +24,8 @@ import java.lang.reflect.Method;
  * Frames stay in memory only and are never saved.
  */
 final class Backdrop {
-    // 1/10 resolution: the glass is blurred anyway, and capturing is far cheaper than at 1/2
-    static final float SCALE = 0.1f;
+    // 0.15 of the screen: the inside is blurred anyway; enough detail for the mirrored rim
+    static final float SCALE = 0.15f;
     private static final long FRAME_MS = 33;
     private static final long IDLE_MS = 300;
 

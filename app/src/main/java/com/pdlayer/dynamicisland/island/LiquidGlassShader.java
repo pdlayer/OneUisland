@@ -11,14 +11,16 @@ import android.graphics.Shader;
 import java.util.ArrayList;
 
 /**
- * Liquid Glass over the captured backdrop (AGSL, Android 13+), matched against Apple reference shots
- * (Music mini player, camera mode switch) by rendering the same maths offline:
- *  - the backdrop is captured at 1/10 resolution and read through a 9-tap tent one low-res pixel wide, so
- *    the blur is smooth with no shifted copies of text (the old ring blur made text look smeared);
- *  - lensing only in a thin 6dp band at the rim, offset at most a quarter of it: content under the glass
- *    is not warped, just like in the mini player;
- *  - light milky tint (8% white), saturation 1.2; very bright backgrounds toned down for white text;
- *  - a thin rim glow coloured by what lies behind the edge, a crisp 1dp highlight, a soft outer shadow.
+ * Liquid Glass over the captured backdrop (AGSL, Android 13+). The lens follows the approach of
+ * QWEA0/Liquid-Glass-Android (MIT), checked offline against Apple reference shots:
+ *  - the inside stays flat and only blurred (backdrop at 0.15 resolution read through a 9-tap tent);
+ *  - all the bending is packed into the outermost pixels: inverse-power falloff (1 + 4t)^-2 over an 18dp
+ *    bevel, sampling inward up to 60dp (0.7 of the short side on small shapes), so the rim shows a
+ *    compressed mirror of the content further in, like iOS; per-channel offsets give colour fringes;
+ *  - vibrancy saturation (more for dull pixels, highlights protected) and adaptive tint per pixel: white
+ *    14% over dark content, black 22% over bright content;
+ *  - specular: a hairline 1px inside the edge with two symmetric angular lobes (facing^4.5 toward and
+ *    away from the light, top-left), plus a soft inward glow on the lit side; no constant outline.
  */
 final class LiquidGlassShader {
     private static final String SRC =
@@ -28,16 +30,25 @@ final class LiquidGlassShader {
             + "uniform float2 origin;\n"
             + "uniform float scale;\n"
             + "uniform float2 capSize;\n"
-            + "uniform float band;\n"
+            + "uniform float bevel;\n"
+            + "uniform float refr;\n"
             + "uniform float dens;\n"
             + "uniform float alpha;\n"
             + "float sdf(float2 p, float2 b, float r) {\n"
             + "  float2 q = abs(p) - b + r;\n"
             + "  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
             + "}\n"
-            + "half3 bg(float2 v) {\n"
+            + "float3 raw(float2 v) {\n"
             + "  float2 s = clamp((v + origin) * scale, float2(0.5), capSize - 0.5);\n"
-            + "  return backdrop.eval(s).rgb;\n"
+            + "  return float3(backdrop.eval(s).rgb);\n"
+            + "}\n"
+            + "float3 bg(float2 v) {\n"
+            + "  float st = 1.0 / scale;\n"
+            + "  float3 c = raw(v) * 4.0;\n"
+            + "  c += (raw(v + float2(st, 0.0)) + raw(v - float2(st, 0.0)) + raw(v + float2(0.0, st)) + raw(v - float2(0.0, st))) * 2.0;\n"
+            + "  c += raw(v + float2(st, st) * 0.7071) + raw(v - float2(st, st) * 0.7071)\n"
+            + "     + raw(v + float2(st, -st) * 0.7071) + raw(v + float2(-st, st) * 0.7071);\n"
+            + "  return c / 16.0;\n"
             + "}\n"
             + "half4 main(float2 fc) {\n"
             + "  float2 c = (rect.xy + rect.zw) * 0.5;\n"
@@ -45,39 +56,47 @@ final class LiquidGlassShader {
             + "  float r = min(radius, min(hb.x, hb.y));\n"
             + "  float2 p = fc - c;\n"
             + "  float d = sdf(p, hb, r);\n"
+            + "  float k = dens / 2.75;\n"
             + "  if (d > 0.5) {\n"
             + "    float sh = clamp(1.0 - d / (12.0 * dens), 0.0, 1.0);\n"
-            + "    return half4(0.0, 0.0, 0.0, half(0.12 * sh * sh * alpha));\n"
+            + "    return half4(0.0, 0.0, 0.0, half(0.10 * sh * sh * alpha));\n"
             + "  }\n"
-            + "  float aa = clamp(0.5 - d, 0.0, 1.0);\n"
+            + "  float cov = clamp(0.5 - d / (1.5 * k), 0.0, 1.0);\n"
             + "  float2 n = float2(sdf(p + float2(1.0, 0.0), hb, r) - sdf(p - float2(1.0, 0.0), hb, r),\n"
             + "                    sdf(p + float2(0.0, 1.0), hb, r) - sdf(p - float2(0.0, 1.0), hb, r));\n"
-            + "  n = n / max(length(n), 0.0001);\n"
-            + "  float bw = min(band, min(hb.x, hb.y) * 0.95);\n"
-            + "  float u = clamp(-d / bw, 0.0, 1.0);\n"
-            + "  float prof = (1.0 - u) * (1.0 - u);\n"
-            + "  float2 q = fc - n * prof * 0.25 * bw;\n"
-            + "  float st = 1.0 / scale;\n"
-            + "  half3 col = bg(q) * 4.0;\n"
-            + "  col += (bg(q + float2(st, 0.0)) + bg(q - float2(st, 0.0)) + bg(q + float2(0.0, st)) + bg(q - float2(0.0, st))) * 2.0;\n"
-            + "  col += bg(q + float2(st, st) * 0.7071) + bg(q - float2(st, st) * 0.7071)\n"
-            + "       + bg(q + float2(st, -st) * 0.7071) + bg(q + float2(-st, st) * 0.7071);\n"
-            + "  col = col / 16.0;\n"
-            + "  half L = dot(col, half3(0.2126, 0.7152, 0.0722));\n"
-            + "  col = L + (col - L) * 1.2;\n"
-            + "  col = col * 0.92 + 0.08;\n"
-            + "  half L2 = dot(col, half3(0.2126, 0.7152, 0.0722));\n"
-            + "  if (L2 > 0.7) { col *= half(pow(0.7 / float(L2), 0.6)); }\n"
-            + "  float dd = max(-d, 0.0);\n"
-            + "  float glow = exp(-dd / (1.1 * dens));\n"
-            + "  float vert = 0.55 + 0.45 * abs(n.y);\n"
-            + "  half3 rimcol = bg(fc - n * 6.0 * dens) * 0.35 + 0.65;\n"
-            + "  col = mix(col, rimcol, half(glow * 0.28 * vert));\n"
-            + "  float edge = clamp(1.0 - dd / dens, 0.0, 1.0);\n"
-            + "  col += half3(edge * 0.35 * (0.6 + 0.4 * max(-n.y, 0.0)));\n"
+            + "  float nl = length(n);\n"
+            + "  n = nl > 0.0001 ? n / nl : float2(0.0, -1.0);\n"
+            + "  float minDim = 2.0 * min(hb.x, hb.y);\n"
+            + "  float bv = max(min(bevel, minDim * 0.35), 1.0);\n"
+            + "  float rf = min(refr, 0.7 * minDim);\n"
+            + "  float t = clamp(-d / bv, 0.0, 1.0);\n"
+            + "  float gB = 0.04;\n"
+            + "  float slope = (pow(1.0 + 4.0 * t, -2.0) - gB) / (1.0 - gB);\n"
+            + "  float2 off = -n * slope * rf;\n"
+            + "  float3 col = float3(bg(fc + off * (1.0 - 0.10 * slope)).r,\n"
+            + "                      bg(fc + off).g,\n"
+            + "                      bg(fc + off * (1.0 + 0.10 * slope)).b);\n"
+            + "  float lum = dot(col, float3(0.2126, 0.7152, 0.0722));\n"
+            + "  float satNow = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));\n"
+            + "  float room = 1.0 - smoothstep(0.2, 0.85, satNow);\n"
+            + "  float hl = 1.0 - smoothstep(0.75, 0.98, lum);\n"
+            + "  float amount = 1.0 + 0.4 * mix(0.3, 1.0, room * hl);\n"
+            + "  col = clamp(mix(float3(lum), col, amount), 0.0, 1.0);\n"
+            + "  float lumT = dot(col, float3(0.2126, 0.7152, 0.0722));\n"
+            + "  float e = smoothstep(0.35, 0.75, lumT);\n"
+            + "  col = mix(col, float3(1.0 - e), 0.14 + 0.08 * e);\n"
+            + "  float facing = dot(n, float2(-0.6, -0.8));\n"
+            + "  float lobeF = pow(max(facing, 0.0), 4.5);\n"
+            + "  float lobeB = pow(max(-facing, 0.0), 4.5);\n"
+            + "  float dd = -d / k;\n"
+            + "  float bandW = clamp(bv / k * 0.3, 2.0, 6.0);\n"
+            + "  float glowIn = clamp((dd - 1.0) / 2.0, 0.0, 1.0);\n"
+            + "  float glow = glowIn * pow(clamp(1.0 - (dd - 3.0) / bandW, 0.0, 1.0), 1.5) * cov;\n"
+            + "  float hair = clamp(1.0 - abs(1.0 - dd) / 2.0, 0.0, 1.0) * cov;\n"
+            + "  col += float3(hair * 0.70 * (lobeF + lobeB) + glow * 0.10 * lobeF);\n"
             + "  col = clamp(col, 0.0, 1.0);\n"
-            + "  float a = aa * alpha;\n"
-            + "  return half4(col * half(a), half(a));\n"
+            + "  float a = cov * alpha;\n"
+            + "  return half4(half3(col * a), half(a));\n"
             + "}\n";
 
     private final ArrayList<RuntimeShader> shaders = new ArrayList<>();
@@ -101,7 +120,8 @@ final class LiquidGlassShader {
         s.setFloatUniform("origin", viewX, viewY);
         s.setFloatUniform("scale", Backdrop.SCALE);
         s.setFloatUniform("capSize", frame.getWidth(), frame.getHeight());
-        s.setFloatUniform("band", 6f * density);
+        s.setFloatUniform("bevel", 18f * density);
+        s.setFloatUniform("refr", 60f * density);
         s.setFloatUniform("dens", density);
         s.setFloatUniform("alpha", alpha);
         paint.setShader(s);
