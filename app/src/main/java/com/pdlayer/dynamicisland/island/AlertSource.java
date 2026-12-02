@@ -261,7 +261,7 @@ final class AlertSource {
         it.accent = LOW_RED;
         it.trailing = IslandItem.Trailing.CHRONOMETER;
         it.chronoCountDown = true;
-        it.chronoBase = SystemClock.elapsedRealtime() + remainMs;
+        it.chronoBase = System.currentTimeMillis() + remainMs; // wall clock, like every chronometer
         it.trailingColor = LOW_RED;
         it.title = "Критический заряд (" + level + "%)";
         if (voltageMv > 0) {
