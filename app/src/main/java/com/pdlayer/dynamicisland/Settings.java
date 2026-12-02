@@ -52,6 +52,7 @@ public final class Settings {
     public static final int STYLE_ONEUI9 = 0;
     public static final int STYLE_IOS = 1;
     public static final int STYLE_MIUIX = 2;
+    public static final int STYLE_IOS26 = 3;
     public static final int DEF_STYLE = STYLE_ONEUI9;
 
     private Settings() {

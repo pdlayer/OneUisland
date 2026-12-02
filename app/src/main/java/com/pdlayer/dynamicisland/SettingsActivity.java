@@ -76,7 +76,7 @@ public final class SettingsActivity extends Activity {
 
         gap(root);
         LinearLayout styleGroup = group(root, "Style");
-        String[] styleNames = {"One UI 9", "iOS (pre-26)", "MIUIX (HyperOS)"};
+        String[] styleNames = {"One UI 9", "iOS (pre-26)", "MIUIX (HyperOS)", "iOS 26 (Liquid Glass)"};
         RadioGroup styleRadios = new RadioGroup(this);
         for (int i = 0; i < styleNames.length; i++) {
             RadioButton rb = new RadioButton(this);
