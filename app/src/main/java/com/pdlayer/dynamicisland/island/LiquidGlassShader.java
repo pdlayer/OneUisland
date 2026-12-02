@@ -11,13 +11,14 @@ import android.graphics.Shader;
 import java.util.ArrayList;
 
 /**
- * Liquid Glass over the captured backdrop (AGSL, Android 13+):
- *  - lensing: inside a band along the edge the background is sampled from further in, so it bends and is
- *    magnified towards the rim, strongest right at the edge (squared falloff);
- *  - light dispersion: red, green and blue bend by slightly different amounts at the edge;
- *  - light blur only towards the centre, the edge stays sharp;
- *  - a dimming layer keeps white text readable (Apple suggests 35% under clear glass over bright content);
- *  - specular rim lit from the top-left, a weaker exit highlight bottom-right, and a soft inner Fresnel glow.
+ * Liquid Glass over the captured backdrop (AGSL, Android 13+). Tuned by rendering the same maths offline:
+ *  - lensing: in a band along the edge (28dp, less on small shapes) the background is sampled outward, so
+ *    the rim gathers and bends what lies around the glass; the offset falls off squared and stays below half
+ *    the band, so the mapping never folds back (no doubled images);
+ *  - colour dispersion at the rim (red and blue bend by different amounts);
+ *  - a light 9-tap blur, softer in the middle; saturation 1.4 and a small light lift, the glass adds light;
+ *  - dimming only over bright content, so white text stays readable without darkening dark backgrounds;
+ *  - bevel shading in the band and a crisp specular rim, strong top-left, weaker bottom-right.
  * One shader per card so uniforms of one card never leak into another's draw.
  */
 final class LiquidGlassShader {
@@ -31,15 +32,15 @@ final class LiquidGlassShader {
             + "uniform float band;\n"
             + "uniform float depth;\n"
             + "uniform float blurPx;\n"
-            + "uniform float dim;\n"
+            + "uniform float dens;\n"
             + "uniform float alpha;\n"
             + "float sdf(float2 p, float2 b, float r) {\n"
             + "  float2 q = abs(p) - b + r;\n"
             + "  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
             + "}\n"
-            + "half4 bg(float2 v) {\n"
+            + "half3 bg(float2 v) {\n"
             + "  float2 s = clamp((v + origin) * scale, float2(0.5), capSize - 0.5);\n"
-            + "  return backdrop.eval(s);\n"
+            + "  return backdrop.eval(s).rgb;\n"
             + "}\n"
             + "half4 main(float2 fc) {\n"
             + "  float2 c = (rect.xy + rect.zw) * 0.5;\n"
@@ -52,24 +53,32 @@ final class LiquidGlassShader {
             + "  float2 n = float2(sdf(p + float2(1.0, 0.0), hb, r) - sdf(p - float2(1.0, 0.0), hb, r),\n"
             + "                    sdf(p + float2(0.0, 1.0), hb, r) - sdf(p - float2(0.0, 1.0), hb, r));\n"
             + "  n = n / max(length(n), 0.0001);\n"
-            + "  float t = clamp(-d / band, 0.0, 1.0);\n"
-            + "  float bend = (1.0 - t) * (1.0 - t);\n"
-            + "  float2 off = -n * bend * depth;\n"
-            + "  half3 col;\n"
-            + "  col.r = bg(fc + off * 1.10).r;\n"
-            + "  col.g = bg(fc + off).g;\n"
-            + "  col.b = bg(fc + off * 0.90).b;\n"
-            + "  float bl = blurPx * t;\n"
+            + "  float bw = min(band, min(hb.x, hb.y) * 0.9);\n"
+            + "  float u = clamp(-d / bw, 0.0, 1.0);\n"
+            + "  float prof = (1.0 - u) * (1.0 - u);\n"
+            + "  float2 off = n * prof * depth * (bw / band);\n"
             + "  float2 q = fc + off;\n"
-            + "  half3 soft = (bg(q + float2(bl, 0.0)).rgb + bg(q - float2(bl, 0.0)).rgb\n"
-            + "              + bg(q + float2(0.0, bl)).rgb + bg(q - float2(0.0, bl)).rgb) * 0.25;\n"
-            + "  col = mix(col, soft, 0.65 * t);\n"
-            + "  col = col * half(1.0 - dim);\n"
-            + "  float rim = 1.0 - clamp(-d / 1.6, 0.0, 1.0);\n"
-            + "  float lit = max(dot(n, float2(-0.55, -0.835)), 0.0);\n"
-            + "  float exitL = max(dot(n, float2(0.55, 0.835)), 0.0);\n"
-            + "  col += half3(rim * (0.6 * lit * lit + 0.28 * exitL * exitL * exitL));\n"
-            + "  col += half3(0.09 * bend * (1.0 - t));\n"
+            + "  float br = blurPx * (0.5 + 0.5 * u);\n"
+            + "  half3 col = bg(q);\n"
+            + "  for (int k = 0; k < 8; k++) {\n"
+            + "    float ang = float(k) * 0.7853982;\n"
+            + "    col += bg(q + float2(cos(ang), sin(ang)) * br);\n"
+            + "  }\n"
+            + "  col = col / 9.0;\n"
+            + "  float m = prof * 0.7;\n"
+            + "  col.r = mix(col.r, bg(fc + off * 1.3).r, half(m));\n"
+            + "  col.b = mix(col.b, bg(fc + off * 0.7).b, half(m));\n"
+            + "  half L = dot(col, half3(0.2126, 0.7152, 0.0722));\n"
+            + "  col = L + (col - L) * 1.4 + 0.05;\n"
+            + "  half L2 = dot(col, half3(0.2126, 0.7152, 0.0722));\n"
+            + "  if (L2 > 0.62) { col *= half(pow(0.62 / float(L2), 0.7)); }\n"
+            + "  float facing = dot(n, float2(-0.6, -0.8));\n"
+            + "  col += half3(prof * facing * 0.10);\n"
+            + "  float edge = clamp(1.0 - (-d) / (1.3 * dens), 0.0, 1.0);\n"
+            + "  float lit = max(facing, 0.0);\n"
+            + "  float ex = max(-facing, 0.0);\n"
+            + "  col += half3(edge * (0.9 * pow(lit, 1.5) + 0.5 * ex * ex + 0.15));\n"
+            + "  col = clamp(col, 0.0, 1.0);\n"
             + "  float a = aa * alpha;\n"
             + "  return half4(col * half(a), half(a));\n"
             + "}\n";
@@ -94,10 +103,10 @@ final class LiquidGlassShader {
         s.setFloatUniform("origin", viewX, viewY);
         s.setFloatUniform("scale", Backdrop.SCALE);
         s.setFloatUniform("capSize", frame.getWidth(), frame.getHeight());
-        s.setFloatUniform("band", 24f * density);
-        s.setFloatUniform("depth", 14f * density);
+        s.setFloatUniform("band", 28f * density);
+        s.setFloatUniform("depth", 0.45f * 28f * density);
         s.setFloatUniform("blurPx", 3f * density);
-        s.setFloatUniform("dim", 0.2f);
+        s.setFloatUniform("dens", density);
         s.setFloatUniform("alpha", alpha);
         paint.setShader(s);
         c.drawRoundRect(rect, radius, radius, paint);
