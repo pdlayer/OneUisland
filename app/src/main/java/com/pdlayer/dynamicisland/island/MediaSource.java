@@ -216,6 +216,12 @@ final class MediaSource {
             it.trailing = IslandItem.Trailing.WAVEFORM;
             long duration = meta.getLong(MediaMetadata.METADATA_KEY_DURATION);
             it.mediaDuration = duration > 0 ? duration : -1;
+            String mediaId = meta.getString(MediaMetadata.METADATA_KEY_MEDIA_ID);
+            if (mediaId != null && mediaId.startsWith("spotify:track:")) {
+                it.shareText = "https://open.spotify.com/track/" + mediaId.substring("spotify:track:".length());
+            } else if (title != null && title.length() > 0) {
+                it.shareText = artist != null && artist.length() > 0 ? artist + " \u2014 " + title : title;
+            }
             if (lyricsOn) {
                 it.lyrics = Lyrics.get().lookup(title, artist, meta.getText(MediaMetadata.METADATA_KEY_ALBUM),
                         duration, this::lyricsChanged);

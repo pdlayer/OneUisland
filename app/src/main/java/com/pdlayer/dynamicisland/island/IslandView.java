@@ -5092,6 +5092,21 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
 
     @SuppressLint("ClickableViewAccessibility")
+    private final Runnable longPress = this::onLongPress;
+
+    /** Long press on an expanded card: drag its content out of the island into another app. */
+    private void onLongPress() {
+        if (mode != Mode.EXPANDED || downCard == null || downCard.leaving || dragging
+                || seekBody != null || torchDrag != null) return;
+        if (!Dragout.start(this, downCard.item)) return;
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        ignoreGesture = true;
+        releaseButton();
+        go(press, 1f, motion.pressUp);
+        releaseStack();
+        collapse();
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (tracker == null) tracker = android.view.VelocityTracker.obtain();
@@ -5168,6 +5183,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                             pressButton(pb, downCard.item);
                             scheduleFrame();
                             invalidate();
+                        } else {
+                            postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
                         }
                     }
                     return true;
@@ -5204,6 +5221,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 float dy = e.getY() - downY;
                 if (!dragging && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
                     dragging = true;
+                    removeCallbacks(longPress);
                     releaseButton();
                     go(press, 1f, motion.pressUp);
                 }
@@ -5246,6 +5264,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 return true;
             }
             case MotionEvent.ACTION_UP: {
+                removeCallbacks(longPress);
                 if (forwardingShade) {
                     forwardingShade = false;
                     host.onShadeDragEvent(e);
@@ -5301,6 +5320,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 return true;
             }
             case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(longPress);
                 if (forwardingShade) {
                     forwardingShade = false;
                     host.onShadeDragEvent(e);

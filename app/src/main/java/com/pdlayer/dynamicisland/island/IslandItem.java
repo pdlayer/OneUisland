@@ -11,6 +11,7 @@ public final class IslandItem {
 
     public enum Kind {
         CALL(100),
+        ALARM(95),
         NAVIGATION(90),
         RECORDING(80),
         TIMER(70),
@@ -142,6 +143,9 @@ public final class IslandItem {
     public Drawable appGlyph;
     public java.util.function.LongConsumer mediaSeek;
     public Lyrics.Track lyrics;
+    /** Drag-out payload: plain text or link, and an optional content URI. */
+    public CharSequence shareText;
+    public android.net.Uri shareUri;
 
     public boolean alert;
     public boolean iconColor;

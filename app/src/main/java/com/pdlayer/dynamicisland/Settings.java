@@ -45,6 +45,8 @@ public final class Settings {
     public static final boolean DEF_SPOTIFY_RECENTS = false;
     public static final String LYRICS = "synced_lyrics";
     public static final boolean DEF_LYRICS = false;
+    public static final String ALARM = "alarm_island";
+    public static final boolean DEF_ALARM = true;
 
     public static final String ISLAND_STYLE = "island_style";
     public static final int STYLE_ONEUI9 = 0;

@@ -67,6 +67,10 @@ final class IslandSettings {
         return values.getBoolean(Settings.SPOTIFY_RECENTS, Settings.DEF_SPOTIFY_RECENTS);
     }
 
+    static boolean alarm() {
+        return values.getBoolean(Settings.ALARM, Settings.DEF_ALARM);
+    }
+
     static boolean lyrics() {
         return values.getBoolean(Settings.LYRICS, Settings.DEF_LYRICS);
     }
