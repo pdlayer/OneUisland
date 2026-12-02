@@ -18,13 +18,14 @@ import java.lang.reflect.Method;
 /**
  * What is on screen under the island, for the Liquid Glass shader.
  * SystemUI may capture the display (it does so for screenshots); the island's own window is excluded, so
- * the glass never samples itself. Frames are captured at half resolution, about 30 times a second, only
+ * the glass never samples itself. Frames are captured at 1/10 resolution, about 30 times a second, only
  * while cards are being drawn (request() keeps it alive; it stops 300 ms after the last request).
  * Hidden framework API, called by reflection: on any failure it turns itself off and the plain blur is used.
  * Frames stay in memory only and are never saved.
  */
 final class Backdrop {
-    static final float SCALE = 0.5f;
+    // 0.15 of the screen: the inside is blurred anyway; enough detail for the mirrored rim
+    static final float SCALE = 0.15f;
     private static final long FRAME_MS = 33;
     private static final long IDLE_MS = 300;
 
