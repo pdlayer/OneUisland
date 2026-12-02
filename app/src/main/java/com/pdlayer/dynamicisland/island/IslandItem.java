@@ -150,6 +150,8 @@ public final class IslandItem {
     /** Card payment: parsed charge (when the bank notification arrived) and PaySource state (1 tap, 2 wait, 3 done). */
     public PayParser.Charge pay;
     public int payState;
+    /** System.currentTimeMillis() when the payment entered this state (drives the pill animations). */
+    public long payAt;
 
     public boolean alert;
     public boolean iconColor;

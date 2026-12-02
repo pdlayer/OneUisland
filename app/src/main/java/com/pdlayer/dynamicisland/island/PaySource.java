@@ -149,8 +149,11 @@ final class PaySource {
         else setState(0, 0);
     }
 
+    private long stateAt;
+
     private void setState(int s, long until) {
         state = s;
+        stateAt = System.currentTimeMillis();
         stateUntil = until;
         item = null;
         main.removeCallbacks(timeout);
@@ -209,9 +212,12 @@ final class PaySource {
     }
 
     private IslandItem build() {
-        IslandItem it = new IslandItem(key);
+        // A new key per state: the island cross-fades the pill content and swaps the card instead of
+        // replacing the text in place.
+        IslandItem it = new IslandItem(key + ":" + state);
         it.kind = IslandItem.Kind.PAYMENT;
         it.payState = state;
+        it.payAt = stateAt;
         it.accent = ACCENT;
         it.postTime = tapAt > 0 ? tapAt : System.currentTimeMillis();
         it.trailing = IslandItem.Trailing.TEXT;
