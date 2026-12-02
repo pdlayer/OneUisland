@@ -135,32 +135,172 @@ final class Backdrop {
         return (SurfaceControl) sc;
     }
 
-    /** IWindowManager.captureDisplay(displayId, CaptureArgs, ScreenCaptureListener) with our window excluded. */
+    // ---- capture: the hidden API moved between releases, so it is discovered at runtime ----
+
+    private interface Capturer {
+        Bitmap capture(SurfaceControl own, int displayId) throws Exception;
+    }
+
+    private Capturer capturer;
+    private static final String[] CAPTURE_CLASSES = {
+            "android.window.ScreenCaptureInternal", "android.window.ScreenCapture", "android.view.SurfaceControl"};
+
     private Bitmap capture() throws Exception {
-        Class<?> sc = Class.forName("android.window.ScreenCapture");
-        Class<?> builderCls = Class.forName("android.window.ScreenCapture$CaptureArgs$Builder");
-        Object b = builderCls.getConstructor().newInstance();
-        builderCls.getMethod("setFrameScale", float.class).invoke(b, SCALE);
-        Object exclude = Array.newInstance(SurfaceControl.class, 1);
-        Array.set(exclude, 0, ownLayer());
-        builderCls.getMethod("setExcludeLayers", exclude.getClass()).invoke(b, exclude);
-        Object args = builderCls.getMethod("build").invoke(b);
-        Object listener = sc.getMethod("createSyncCaptureListener").invoke(null);
+        SurfaceControl own = ownLayer();
+        int displayId = view.getDisplay() != null ? view.getDisplay().getDisplayId() : 0;
+        if (capturer == null) capturer = resolve(own, displayId);
+        return capturer.capture(own, displayId);
+    }
+
+    /** Tries every known shape of the API once, keeps the first one that returns a frame. */
+    private Capturer resolve(SurfaceControl own, int displayId) throws Exception {
+        StringBuilder why = new StringBuilder();
+        java.util.List<Capturer> candidates = new java.util.ArrayList<>();
+        java.util.List<String> names = new java.util.ArrayList<>();
+        // 1. IWindowManager.captureDisplay(int, <Args>, <Listener>): types taken from the method itself, so it
+        //    works whether the args class is CaptureArgs, DisplayCaptureArgs or lives in ScreenCaptureInternal.
         Object wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null);
-        Method cap = null;
         for (Method m : wm.getClass().getMethods()) {
-            if (m.getName().equals("captureDisplay") && m.getParameterTypes().length == 3) {
-                cap = m;
-                break;
+            Class<?>[] pt = m.getParameterTypes();
+            if (m.getName().equals("captureDisplay") && pt.length == 3 && pt[0] == int.class) {
+                names.add("IWindowManager.captureDisplay(" + pt[1].getName() + ", " + pt[2].getName() + ")");
+                candidates.add((o, id) -> {
+                    Object args = buildArgs(pt[1], o, null);
+                    Object listener = syncListener(pt[2]);
+                    m.invoke(wm, id, args, listener);
+                    return toBitmap(invokeNoArg(listener, "getBuffer"));
+                });
             }
         }
-        if (cap == null) throw new NoSuchMethodException("IWindowManager.captureDisplay");
-        int displayId = view.getDisplay() != null ? view.getDisplay().getDisplayId() : 0;
-        cap.invoke(wm, displayId, args, listener);
-        Object shot = listener.getClass().getMethod("getBuffer").invoke(listener);
+        // 2. static captureDisplay(<DisplayCaptureArgs>) on ScreenCaptureInternal / ScreenCapture / SurfaceControl,
+        //    with the physical display token.
+        for (String cn : CAPTURE_CLASSES) {
+            Class<?> c;
+            try {
+                c = Class.forName(cn);
+            } catch (ClassNotFoundException e) {
+                why.append(cn).append(": absent; ");
+                continue;
+            }
+            for (Method m : c.getMethods()) {
+                if (!m.getName().equals("captureDisplay") || m.getParameterTypes().length != 1
+                        || !java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+                Class<?> at = m.getParameterTypes()[0];
+                names.add(cn + ".captureDisplay(" + at.getName() + ")");
+                candidates.add((o, id) -> toBitmap(m.invoke(null, buildArgs(at, o, displayToken()))));
+            }
+            for (Class<?> nested : c.getDeclaredClasses()) why.append(nested.getName()).append(' ');
+            why.append("; ");
+        }
+        for (int i = 0; i < candidates.size(); i++) {
+            try {
+                Bitmap bmp = candidates.get(i).capture(own, displayId);
+                if (bmp != null) {
+                    XLog.i("liquid glass: using " + names.get(i));
+                    return candidates.get(i);
+                }
+                why.append(names.get(i)).append(": no frame; ");
+            } catch (Throwable t) {
+                Throwable root = t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t;
+                why.append(names.get(i)).append(": ").append(root).append("; ");
+            }
+        }
+        throw new IllegalStateException("no working capture API. " + why);
+    }
+
+    /** Finds the args' Builder (nested in the args class or its parents), sets scale and exclusion, builds. */
+    private static Object buildArgs(Class<?> argsCls, SurfaceControl own, Object token) throws Exception {
+        Class<?> builderCls = null;
+        for (Class<?> c = argsCls; c != null && builderCls == null; c = c.getSuperclass()) {
+            for (Class<?> n : c.getDeclaredClasses()) {
+                if (n.getSimpleName().equals("Builder")) {
+                    builderCls = n;
+                    break;
+                }
+            }
+        }
+        if (builderCls == null) throw new NoSuchMethodException(argsCls.getName() + ".Builder");
+        Object b = null;
+        for (java.lang.reflect.Constructor<?> k : builderCls.getConstructors()) {
+            Class<?>[] kp = k.getParameterTypes();
+            if (kp.length == 0) {
+                b = k.newInstance();
+                break;
+            }
+            if (kp.length == 1 && kp[0] == android.os.IBinder.class) b = k.newInstance(token);
+        }
+        if (b == null) throw new NoSuchMethodException(builderCls.getName() + " constructor");
+        for (Method m : builderCls.getMethods()) {
+            Class<?>[] mp = m.getParameterTypes();
+            if (m.getName().equals("setFrameScale") && mp.length == 1 && mp[0] == float.class) m.invoke(b, SCALE);
+            if (m.getName().equals("setExcludeLayers") && mp.length == 1 && mp[0].isArray()) {
+                Object arr = Array.newInstance(mp[0].getComponentType(), 1);
+                Array.set(arr, 0, own);
+                m.invoke(b, arr);
+            }
+        }
+        return builderCls.getMethod("build").invoke(b);
+    }
+
+    /** A synchronous listener from the static factory next to the listener type (createSyncCaptureListener). */
+    private static Object syncListener(Class<?> listenerCls) throws Exception {
+        java.util.List<Class<?>> owners = new java.util.ArrayList<>();
+        if (listenerCls.getEnclosingClass() != null) owners.add(listenerCls.getEnclosingClass());
+        for (String cn : CAPTURE_CLASSES) {
+            try {
+                owners.add(Class.forName(cn));
+            } catch (ClassNotFoundException ignored) {
+                // not on this release
+            }
+        }
+        for (Class<?> o : owners) {
+            for (Method m : o.getMethods()) {
+                if (java.lang.reflect.Modifier.isStatic(m.getModifiers()) && m.getParameterTypes().length == 0
+                        && listenerCls.isAssignableFrom(m.getReturnType())) {
+                    return m.invoke(null);
+                }
+            }
+        }
+        throw new NoSuchMethodException("sync listener for " + listenerCls.getName());
+    }
+
+    /** Physical display token: SurfaceControl API on older releases, DisplayControl on newer ones. */
+    private static Object displayToken() throws Exception {
+        try {
+            Object t = SurfaceControl.class.getMethod("getInternalDisplayToken").invoke(null);
+            if (t != null) return t;
+        } catch (NoSuchMethodException ignored) {
+            // removed in newer releases
+        }
+        for (String cn : new String[] {"android.view.SurfaceControl", "com.android.server.display.DisplayControl"}) {
+            try {
+                Class<?> c = Class.forName(cn);
+                long[] ids = (long[]) c.getMethod("getPhysicalDisplayIds").invoke(null);
+                if (ids != null && ids.length > 0) {
+                    Object t = c.getMethod("getPhysicalDisplayToken", long.class).invoke(null, ids[0]);
+                    if (t != null) return t;
+                }
+            } catch (ClassNotFoundException | NoSuchMethodException ignored) {
+                // try the next owner
+            }
+        }
+        throw new NoSuchMethodException("display token");
+    }
+
+    private static Object invokeNoArg(Object target, String name) throws Exception {
+        return target.getClass().getMethod(name).invoke(target);
+    }
+
+    /** ScreenshotHardwareBuffer (whatever its class) -> hardware Bitmap. */
+    private static Bitmap toBitmap(Object shot) throws Exception {
         if (shot == null) return null;
-        HardwareBuffer hb = (HardwareBuffer) shot.getClass().getMethod("getHardwareBuffer").invoke(shot);
-        ColorSpace cs = (ColorSpace) shot.getClass().getMethod("getColorSpace").invoke(shot);
+        HardwareBuffer hb = null;
+        ColorSpace cs = null;
+        for (Method m : shot.getClass().getMethods()) {
+            if (m.getParameterTypes().length != 0) continue;
+            if (m.getReturnType() == HardwareBuffer.class && hb == null) hb = (HardwareBuffer) m.invoke(shot);
+            else if (m.getReturnType() == ColorSpace.class && cs == null) cs = (ColorSpace) m.invoke(shot);
+        }
         if (hb == null) return null;
         Bitmap bmp = Bitmap.wrapHardwareBuffer(hb, cs != null ? cs : ColorSpace.get(ColorSpace.Named.SRGB));
         hb.close(); // the bitmap keeps its own reference
