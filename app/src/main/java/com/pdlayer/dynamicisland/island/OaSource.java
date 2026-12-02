@@ -426,7 +426,7 @@ final class OaSource {
                 if (a.actionIntent == null || a.title == null) continue;
                 if (isAnswerTitle(a.title) && answerIntent == null) {
                     answerIntent = a.actionIntent;
-                } else if (hangIntent == null) {
+                } else if (hangIntent == null && (a.getSemanticAction() == Notification.Action.SEMANTIC_ACTION_DELETE || isHangupTitle(a.title))) {
                     hangIntent = a.actionIntent;
                 } else if (isSpeakerTitle(a.title)) {
                     speakerIntent = a.actionIntent;
@@ -463,6 +463,13 @@ final class OaSource {
         if (title == null) return false;
         String s = title.toString().toLowerCase(java.util.Locale.ROOT);
         return s.contains("answer") || s.contains("accept") || s.contains("принять") || s.contains("ответ");
+    }
+
+    private static boolean isHangupTitle(CharSequence title) {
+        if (title == null) return false;
+        String s = title.toString().toLowerCase(java.util.Locale.ROOT);
+        return s.contains("decline") || s.contains("hang") || s.contains("end call") || s.equals("end")
+                || s.contains("отклон") || s.contains("заверш") || s.contains("сброс");
     }
 
     private boolean isRinging(android.media.AudioManager am) {

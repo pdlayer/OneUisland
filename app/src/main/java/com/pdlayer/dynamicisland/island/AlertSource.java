@@ -186,10 +186,13 @@ final class AlertSource {
         onChanged.run();
     }
 
+    private long lastCriticalAt;
+
     private void onBatteryLevel(int level, int voltageMv, boolean plugged) {
         int before = batteryLevel;
         batteryLevel = level;
         if (plugged) {
+            lastCriticalAt = 0;
             if (current != null && "alert:battery_critical".equals(current.key)) {
                 current = null;
                 until = 0;
@@ -200,8 +203,13 @@ final class AlertSource {
         if (before < 0 || !IslandSettings.alertBattery()) return;
         boolean criticalVoltage = voltageMv > 0 && voltageMv <= CRITICAL_VOLTAGE_MV;
         if (level <= CRITICAL_BATTERY_LEVEL || criticalVoltage) {
-            long remainMs = estimateRemainingShutdownMs(level, voltageMv);
-            show(criticalBatteryItem(level, voltageMv, remainMs), remainMs + 2000L);
+            long now = SystemClock.uptimeMillis();
+            boolean activeCrit = current != null && "alert:battery_critical".equals(current.key);
+            if (!activeCrit || level < before || now - lastCriticalAt >= 10_000L) {
+                lastCriticalAt = now;
+                long remainMs = estimateRemainingShutdownMs(level, voltageMv);
+                show(criticalBatteryItem(level, voltageMv, remainMs), remainMs + 2000L);
+            }
             return;
         }
         for (int threshold : LOW_LEVELS) {

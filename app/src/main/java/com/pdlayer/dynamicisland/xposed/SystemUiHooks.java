@@ -40,7 +40,7 @@ final class SystemUiHooks {
         hookCalls(cl);
         hookCast(cl);
         hookSignals(cl);
-        if (Build.VERSION.SDK_INT == 36) hookAndroid16Chips(cl);
+        if (Build.VERSION.SDK_INT >= 36) hookAndroid16Chips(cl);
         ShadePerf.install(cl);
         ShadeLayoutCallbacks.install();
         ShadeLiveCards.install(cl);
@@ -104,6 +104,7 @@ final class SystemUiHooks {
     private static void hookCapsuleHiding(ClassLoader cl) {
         Refl.hookAll(cl, "com.android.systemui.statusbar.pipeline.shared.ui.binder.HomeStatusBarViewBinderImpl",
                 "adjustVisibility", SafeHook.before("adjustVisibility", p -> {
+                    if (c() == null) return;
                     if (p.args.length < 1 || !(p.args[0] instanceof View)) return;
                     View v = (View) p.args[0];
                     int id = v.getId();
@@ -117,6 +118,7 @@ final class SystemUiHooks {
 
         Refl.hookAll(cl, OA + "OngoingActivityController", "updateParentViewVisibility",
                 SafeHook.before("updateParentViewVisibility", p -> {
+                    if (c() == null) return;
                     Object ctrl = p.thisObject;
                     Object parent = Refl.get(ctrl, "mParentView");
                     if (parent instanceof View) {
@@ -130,21 +132,22 @@ final class SystemUiHooks {
                 }));
 
         Refl.hookAll(cl, OA + "OngoingActivityController", "isChipExpandCondition",
-                SafeHook.before("isChipExpandCondition", p -> p.setResult(Boolean.FALSE)));
+                SafeHook.before("isChipExpandCondition", p -> { if (c() != null) p.setResult(Boolean.FALSE); }));
 
         String anim = OA + "ChipAnimationController";
         Refl.hookAll(cl, anim, "handleOnGoingActivityChipAnimation",
-                SafeHook.before("handleOnGoingActivityChipAnimation", p -> p.setResult(null)));
+                SafeHook.before("handleOnGoingActivityChipAnimation", p -> { if (c() != null) p.setResult(null); }));
         Refl.hookAll(cl, anim, "clockViewNudgeAnimation",
-                SafeHook.before("clockViewNudgeAnimation", p -> p.setResult(null)));
+                SafeHook.before("clockViewNudgeAnimation", p -> { if (c() != null) p.setResult(null); }));
         Refl.hookAll(cl, anim, "animateChipShow", SafeHook.before("animateChipShow", p -> {
+            if (c() == null) return;
             if (p.args.length > 0 && p.args[0] instanceof View && ((View) p.args[0]).getId() == idCapsule) {
                 ((View) p.args[0]).setVisibility(View.GONE);
                 p.setResult(null);
             }
         }));
         Refl.hookAll(cl, anim, "handleOnGoingCallChipAnimation",
-                SafeHook.before("handleOnGoingCallChipAnimation", p -> p.setResult(null)));
+                SafeHook.before("handleOnGoingCallChipAnimation", p -> { if (c() != null) p.setResult(null); }));
 
         Refl.hookAll(cl, OA + "OngoingActivityController", "sendChipInfoForAppExitAnimation",
                 SafeHook.before("sendChipInfoForAppExitAnimation", p -> {

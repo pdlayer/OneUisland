@@ -162,9 +162,19 @@ final class ShadeMediaPlayer {
         }
     }
 
+    private static Method declaredMethod(Class<?> cls, String name, int count) {
+        for (Method m : cls.getDeclaredMethods()) {
+            if (m.getName().equals(name) && m.getParameterCount() == count) return m;
+        }
+        return null;
+    }
+
     private static void hook(Class<?> cls, String name, int count, boolean draw) {
-        Method method = Refl.method(cls, name, count);
-        if (method == null) throw new IllegalStateException(name);
+        Method method = declaredMethod(cls, name, count);
+        if (method == null) {
+            XLog.i("shade media skip non-declared " + cls.getName() + "." + name);
+            return;
+        }
         if (HOOKED.contains(method)) return;
         XposedBridge.hookMethod(method, SafeHook.before("shade media " + name, p -> {
             Binding b = PLAYERS.get(p.thisObject);

@@ -362,17 +362,15 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
         List<IslandItem> items = new ArrayList<>();
         Set<String> hidden = new HashSet<>();
         Set<String> packages = new LinkedHashSet<>();
+        try { oa.collect(items, hidden, packages); } catch (Throwable t) { XLog.e("oa collect failed", t); }
+        try { media.collect(items, oa.foregroundPackage(), hidden, packages); } catch (Throwable t) { XLog.e("media collect failed", t); }
+        try { cast.collect(items); } catch (Throwable t) { XLog.e("cast collect failed", t); }
+        try { AssistantApp.collectAll(items, ctx); } catch (Throwable t) { XLog.e("assistant collect failed", t); }
         try {
-            oa.collect(items, hidden, packages);
-            media.collect(items, oa.foregroundPackage(), hidden, packages);
-            cast.collect(items);
-            AssistantApp.collectAll(items, ctx);
             if (torch.available()) items.removeIf(FlashlightSource::isSystemTorchItem);
             torch.collect(items, view.isExpanded());
-            addSavedRecording(items);
-        } catch (Throwable t) {
-            XLog.e("collect failed", t);
-        }
+        } catch (Throwable t) { XLog.e("torch collect failed", t); }
+        try { addSavedRecording(items); } catch (Throwable t) { XLog.e("recording collect failed", t); }
 
         long now = SystemClock.uptimeMillis();
         long nextDeferred = Long.MAX_VALUE;

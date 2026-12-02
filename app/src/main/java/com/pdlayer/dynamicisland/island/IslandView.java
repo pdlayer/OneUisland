@@ -5,13 +5,11 @@ import android.content.Context;
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Region;
-import android.graphics.Shader;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -370,6 +368,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     }
 
     private View remoteViewFor(IslandItem item) {
+        if (remoteLayer == null || item.remoteView == null) return null;
         View v = remoteViews.get(item.key);
         android.widget.RemoteViews src = remoteSources.get(item.key);
         if (v != null && src == item.remoteView) return v;
@@ -378,17 +377,25 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 item.remoteView.reapply(nightContext(getContext()), v);
                 remoteSources.put(item.key, item.remoteView);
                 return v;
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                com.pdlayer.dynamicisland.xposed.XLog.e("RemoteViews reapply failed for " + item.packageName, e);
             }
         }
         if (v != null) remoteLayer.removeView(v);
-        android.content.Context night = nightContext(getContext());
-        v = item.remoteView.apply(night, new android.widget.FrameLayout(night));
-        v.setVisibility(GONE);
-        remoteLayer.addView(v, new android.widget.FrameLayout.LayoutParams(1, 1));
-        remoteViews.put(item.key, v);
-        remoteSources.put(item.key, item.remoteView);
-        return v;
+        try {
+            android.content.Context night = nightContext(getContext());
+            v = item.remoteView.apply(night, new android.widget.FrameLayout(night));
+            v.setVisibility(GONE);
+            remoteLayer.addView(v, new android.widget.FrameLayout.LayoutParams(1, 1));
+            remoteViews.put(item.key, v);
+            remoteSources.put(item.key, item.remoteView);
+            return v;
+        } catch (Exception e) {
+            com.pdlayer.dynamicisland.xposed.XLog.e("RemoteViews apply failed for " + item.packageName, e);
+            remoteViews.remove(item.key);
+            remoteSources.remove(item.key);
+            return null;
+        }
     }
 
     private static final java.util.Map<android.content.Context, Object[]> NIGHT_CONTEXTS = new java.util.WeakHashMap<>();
@@ -1239,7 +1246,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 if (blur != null) blur.release(c);
                 continue;
             }
-            active = true;
+            if (c.leaving) active = true;
         }
         if (cards.isEmpty() && mode != Mode.EXPANDED) {
             host.onWindowHeightNeeded(compactWindowHeight());
@@ -2618,7 +2625,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             }
         }
         if (it.recorder && !it.recorderSaved) return new RecorderBody(it, w);
-        if (it.metrics != null) return new MetricBody(it, w);
+        if (it.metrics != null && !it.metrics.isEmpty()) return new MetricBody(it, w);
         boolean timerLike = it.kind == IslandItem.Kind.TIMER || it.kind == IslandItem.Kind.RECORDING
                 || it.kind == IslandItem.Kind.CALL || it.pulsingDot
                 || (it.trailing == IslandItem.Trailing.CHRONOMETER && it.progress < 0);
@@ -3617,7 +3624,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             y = Math.max(y, pad + iconSize);
             metricsTop = y + dp(14);
             int n = item.metrics.size();
-            columns = Math.min(3, n);
+            columns = Math.max(1, Math.min(3, n));
             cellW = (w - pad * 2) / columns;
             Paint.FontMetrics vf = (item.criticalMetric >= 0 ? critical : value).getFontMetrics();
             Paint.FontMetrics lf = smallPaint.getFontMetrics();

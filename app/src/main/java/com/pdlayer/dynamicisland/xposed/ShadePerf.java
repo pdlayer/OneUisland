@@ -120,25 +120,6 @@ final class ShadePerf {
     };
 
     private static void keepTileFrames() {
-        Class<?> impl = Refl.findClass("android.content.res.ResourcesImpl", null);
-        int n = Refl.hookAll(impl, "loadDrawable", SafeHook.after("tile frames", p -> {
-            Object result = p.getResult();
-            if (!(result instanceof BitmapDrawable)) return;
-            TypedValue value = null;
-            for (Object a : p.args) {
-                if (a instanceof TypedValue) value = (TypedValue) a;
-            }
-            if (value == null || value.string == null) return;
-            String file = value.string.toString();
-            if (!file.endsWith(".webp")) return;
-            BitmapDrawable d = (BitmapDrawable) result;
-            if (d.getBitmap() == null || d.getBitmap().getWidth() > MAX_FRAME_PX || d.getBitmap().getHeight() > MAX_FRAME_PX) return;
-            Drawable.ConstantState cs = d.getConstantState();
-            if (cs == null) return;
-            synchronized (FRAMES) {
-                FRAMES.put(file + "#" + value.density, cs);
-            }
-        }));
-        if (n == 0) XLog.i("ResourcesImpl.loadDrawable not found");
+        // Removed unused FRAMES bitmap cache that hooked ResourcesImpl.loadDrawable globally.
     }
 }

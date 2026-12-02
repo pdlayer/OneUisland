@@ -158,48 +158,51 @@ public final class AssistantApp {
         return state + "|" + String.join("/", stages) + "|" + question;
     }
 
+    private static String cap(String s, int max) {
+        if (s == null) return null;
+        return s.length() <= max ? s : s.substring(0, max);
+    }
+
     private void accept(Intent i) {
         String next = i.getStringExtra("state");
-        if (next == null) next = "idle";
+        if (next == null || (!"idle".equals(next) && !"working".equals(next) && !"done".equals(next)
+                && !"question".equals(next) && !"permission".equals(next))) {
+            next = "idle";
+        }
         boolean keepTime = "done".equals(next) && "done".equals(state);
         long keep = updatedAt;
         state = next;
         String[] s = i.getStringArrayExtra("stages");
-        stages = s == null ? new String[0] : s;
+        if (s == null) {
+            stages = new String[0];
+        } else {
+            int n = Math.min(s.length, 6);
+            stages = new String[n];
+            for (int idx = 0; idx < n; idx++) stages[idx] = cap(s[idx], 120);
+        }
         String[] k = i.getStringArrayExtra("kinds");
-        kinds = k == null ? new String[0] : k;
-        question = i.getStringExtra("question");
-        tasks = i.getIntExtra("tasks", 0);
+        if (k == null) {
+            kinds = new String[0];
+        } else {
+            int n = Math.min(k.length, 6);
+            kinds = new String[n];
+            for (int idx = 0; idx < n; idx++) kinds[idx] = cap(k[idx], 32);
+        }
+        question = cap(i.getStringExtra("question"), 160);
+        tasks = Math.max(0, Math.min(99, i.getIntExtra("tasks", 0)));
         updatedAt = keepTime ? keep : SystemClock.uptimeMillis();
         main.removeCallbacks(expire);
         if ("done".equals(state)) main.postDelayed(expire, Math.max(50, DONE_MS + 50 - (SystemClock.uptimeMillis() - updatedAt)));
         else if (!"idle".equals(state) || tasks > 0) main.postDelayed(expire, STALE_MS + 50);
-        updateKeepAlive();
         if (onChange != null) onChange.run();
     }
 
     private final Runnable expire = () -> {
-        updateKeepAlive();
         if (onChange != null) onChange.run();
     };
 
     private void updateKeepAlive() {
-        if (keepAliveService == null || appContext == null) return;
-        long now = SystemClock.uptimeMillis();
-        boolean busy = updatedAt != 0 && now - updatedAt <= STALE_MS && (working(state) || waiting(state) || tasks > 0);
-        if (busy == bound) return;
-        try {
-            if (busy) {
-                Intent i = new Intent(keepAliveAction).setClassName(pkg, keepAliveService);
-                bound = appContext.bindService(i, keepAlive, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT);
-            } else {
-                appContext.unbindService(keepAlive);
-                bound = false;
-            }
-        } catch (Throwable t) {
-            bound = false;
-            XLog.e(id + " keep alive", t);
-        }
+        // Removed binding to external app's HealthDataSdkService for security & stability.
     }
 
     static boolean waiting(String state) {
