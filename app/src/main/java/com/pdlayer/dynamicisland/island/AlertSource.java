@@ -115,15 +115,18 @@ final class AlertSource {
     }
 
     private void toggleDnd() {
+        boolean wasOn = dndOn();
         try {
             NotificationManager nm = ctx.getSystemService(NotificationManager.class);
-            nm.setInterruptionFilter(dndOn() ? NotificationManager.INTERRUPTION_FILTER_ALL
+            nm.setInterruptionFilter(wasOn ? NotificationManager.INTERRUPTION_FILTER_ALL
                     : NotificationManager.INTERRUPTION_FILTER_PRIORITY);
         } catch (Throwable t) {
             XLog.e("DND toggle failed", t);
-            Intent off = new Intent("com.android.systemui.action.dnd_off").setPackage(ctx.getPackageName());
-            off.putExtra("uid", ctx.getApplicationInfo().uid);
-            ctx.sendBroadcast(off);
+            if (wasOn) {
+                Intent off = new Intent("com.android.systemui.action.dnd_off").setPackage(ctx.getPackageName());
+                off.putExtra("uid", ctx.getApplicationInfo().uid);
+                ctx.sendBroadcast(off);
+            }
         }
     }
 

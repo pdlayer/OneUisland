@@ -34,6 +34,8 @@ public final class Refl {
         String key = cls.getName() + "#" + name;
         Field f = FIELDS.get(key);
         if (f != null) return f;
+        String missKey = "field:" + key;
+        if (MISSING.contains(missKey)) return null;
         for (Class<?> c = cls; c != null; c = c.getSuperclass()) {
             try {
                 f = c.getDeclaredField(name);
@@ -43,7 +45,7 @@ public final class Refl {
             } catch (NoSuchFieldException ignored) {
             }
         }
-        if (MISSING.add("field:" + key)) XLog.i("field not found: " + key);
+        if (MISSING.add(missKey)) XLog.i("field not found: " + key);
         return null;
     }
 
@@ -93,6 +95,8 @@ public final class Refl {
         String key = cls.getName() + "#" + name + "/" + paramCount;
         Method m = METHODS.get(key);
         if (m != null) return m;
+        String missKey = "method:" + key;
+        if (MISSING.contains(missKey)) return null;
         for (Class<?> c = cls; c != null; c = c.getSuperclass()) {
             for (Method cand : c.getDeclaredMethods()) {
                 if (cand.getName().equals(name) && cand.getParameterTypes().length == paramCount) {
@@ -102,7 +106,7 @@ public final class Refl {
                 }
             }
         }
-        if (MISSING.add("method:" + key)) XLog.i("method not found: " + key);
+        if (MISSING.add(missKey)) XLog.i("method not found: " + key);
         return null;
     }
 

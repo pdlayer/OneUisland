@@ -245,11 +245,19 @@ final class ShadeMediaPlayer {
             if (active) row.postDelayed(reinit, 700);
         }
 
+        private long stateCheckedAt;
+        private boolean cachedBlocked;
+
         IslandItem item(View view) {
-            KeyguardManager keyguard = view.getContext().getSystemService(KeyguardManager.class);
-            AccessibilityManager accessibility = view.getContext().getSystemService(AccessibilityManager.class);
-            if ((keyguard != null && keyguard.isKeyguardLocked())
-                    || (accessibility != null && accessibility.isTouchExplorationEnabled())) return null;
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - stateCheckedAt >= 250L) {
+                stateCheckedAt = now;
+                KeyguardManager keyguard = view.getContext().getSystemService(KeyguardManager.class);
+                AccessibilityManager accessibility = view.getContext().getSystemService(AccessibilityManager.class);
+                cachedBlocked = (keyguard != null && keyguard.isKeyguardLocked())
+                        || (accessibility != null && accessibility.isTouchExplorationEnabled());
+            }
+            if (cachedBlocked) return null;
             Object p = panel.get();
             Object holder = Refl.get(p, "mViewHolder");
             Object options = Refl.get(holder, "options");

@@ -1167,7 +1167,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             lastFrameNanos = 0;
             return;
         }
-        float dt = lastFrameNanos == 0 ? 1f / 120f : (frameTimeNanos - lastFrameNanos) / 1e9f;
+        float dt = lastFrameNanos == 0 ? 1f / 120f : Math.min(1f / 30f, Math.max(0f, (frameTimeNanos - lastFrameNanos) / 1e9f));
         lastFrameNanos = frameTimeNanos;
         long t = now();
 
@@ -1565,7 +1565,19 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         frameScheduled = false;
         lastFrameNanos = 0;
         removeCallbacks(secondTick);
+        removeCallbacks(regrowPill);
+        removeCallbacks(popBubble);
+        removeCallbacks(fadePillBlob);
         tickPosted = false;
+        if (remoteLayer != null) {
+            for (View rv : remoteViews.values()) remoteLayer.removeView(rv);
+        }
+        remoteViews.clear();
+        remoteSources.clear();
+        for (android.graphics.Bitmap b : topShadows.values()) {
+            if (b != null && !b.isRecycled()) b.recycle();
+        }
+        topShadows.clear();
     }
 
 
@@ -4054,10 +4066,12 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                     boxBlur(tmp, px, n, 3, false);
                 }
                 android.graphics.Bitmap soft = android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888);
+                if (tiny != null && !tiny.isRecycled()) tiny.recycle();
                 android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(getResources(), soft);
                 d.setFilterBitmap(true);
                 return d;
-            } catch (Throwable t) {
+            } catch (Exception e) {
+                com.pdlayer.dynamicisland.xposed.XLog.e("media blur failed", e);
                 return null;
             }
         }

@@ -14,9 +14,21 @@ public final class SettingsProvider extends ContentProvider {
         return true;
     }
 
+    private boolean isCallerAllowed() {
+        int uid = android.os.Binder.getCallingUid();
+        if (uid == android.os.Process.myUid() || uid == android.os.Process.SYSTEM_UID || uid == 0) return true;
+        String[] pkgs = getContext().getPackageManager().getPackagesForUid(uid);
+        if (pkgs != null) {
+            for (String p : pkgs) {
+                if ("com.android.systemui".equals(p)) return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public Bundle call(String method, String arg, Bundle extras) {
-        if (!Settings.METHOD_GET.equals(method)) return null;
+        if (!Settings.METHOD_GET.equals(method) || !isCallerAllowed()) return null;
         SharedPreferences prefs = getContext().getSharedPreferences(Settings.FILE, android.content.Context.MODE_PRIVATE);
         Bundle out = new Bundle();
         for (Map.Entry<String, ?> e : prefs.getAll().entrySet()) {
