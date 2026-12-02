@@ -2,7 +2,15 @@
 
 **English** | [Русский](README.ru.md)
 
-An LSPosed module (legacy Xposed API) for One UI 9 / Android 17. It replaces the Now Bar capsule in the status bar with a dynamic island around the front camera, in the style of ColorOS 17 and HyperOS.
+> Fork of [Spottq/OneUisland](https://github.com/Spottq/OneUisland) (`com.pdlayer.dynamicisland`).
+>
+> **Fork changes:**
+> - Restyled to One UI 9 design guidelines (slimmer `26dp` pill, frosted charcoal-glass cards enabled by default, subtle hairline rim, calmer critically-damped springs, removed player app icon tile from media cards).
+> - Unlocked `Blur instead of black` for centered phone islands.
+> - Incoming call Accept / Decline buttons directly in the island card.
+> - Critical battery shutdown countdown driven by real `BatteryManager` fuel-gauge telemetry (`CHARGE_COUNTER`, `CURRENT_AVERAGE`, `VOLTAGE`).
+
+An LSPosed module (legacy Xposed API) for One UI 9 / Android 17. It replaces the Now Bar capsule in the status bar with a dynamic island around the front camera.
 
 Get the ready-made APK from [Releases](../../releases).
 
