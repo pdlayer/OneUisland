@@ -5183,9 +5183,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                             pressButton(pb, downCard.item);
                             scheduleFrame();
                             invalidate();
-                        } else {
-                            postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
                         }
+                        postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
                     }
                     return true;
                 }

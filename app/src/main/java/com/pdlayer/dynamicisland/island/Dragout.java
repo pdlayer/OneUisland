@@ -23,8 +23,9 @@ import java.util.regex.Matcher;
 
 /**
  * Drag a card out of the island into another app (long press on an expanded card).
- * Payload, in order: a content URI the item points to (file, screenshot, download), a link found in the
- * item, the item's share text (e.g. a track link), or its title and subtitle as plain text.
+ * Payload, in order: an explicit share URI, the album cover / picture as a JPEG file, a content URI the
+ * item points to (file, screenshot, download); plus text: a link found in the item, its share text
+ * (e.g. a track link), or its title and subtitle.
  */
 final class Dragout {
     private Dragout() {
@@ -34,7 +35,9 @@ final class Dragout {
         CharSequence label = item.appName != null ? item.appName : "OneUisland";
         CharSequence text = text(item);
         View.DragShadowBuilder shadow = new Shadow(v, item);
-        Uri uri = item.shareUri != null ? item.shareUri : intentUri(item.contentIntent);
+        Uri uri = item.shareUri;
+        if (uri == null) uri = imageUri(v, item.art);
+        if (uri == null) uri = intentUri(item.contentIntent);
         if (uri != null) {
             try {
                 ClipData clip = ClipData.newUri(v.getContext().getContentResolver(), label, uri);
@@ -45,7 +48,10 @@ final class Dragout {
                 XLog.e("drag with uri failed, falling back to text", t);
             }
         }
-        if (text == null) return false;
+        if (text == null) {
+            XLog.i("drag: nothing to share for " + item.key);
+            return false;
+        }
         try {
             return v.startDragAndDrop(ClipData.newPlainText(label, text), shadow, item.key, View.DRAG_FLAG_GLOBAL);
         } catch (Throwable t) {
@@ -68,6 +74,37 @@ final class Dragout {
             sb.append(item.subtitle);
         }
         return sb.length() == 0 ? null : sb.toString();
+    }
+
+    /**
+     * Album cover / card picture as a JPEG served by the module's DragProvider, so the drop target
+     * receives a real image file. SystemUI cannot share a Bitmap across apps by itself.
+     */
+    private static Uri imageUri(View v, Bitmap art) {
+        if (art == null || art.isRecycled()) return null;
+        try {
+            Bitmap b = art.getConfig() == Bitmap.Config.HARDWARE ? art.copy(Bitmap.Config.ARGB_8888, false) : art;
+            int max = Math.max(b.getWidth(), b.getHeight());
+            if (max > 1024) {
+                float k = 1024f / max;
+                Bitmap scaled = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * k), Math.round(b.getHeight() * k), true);
+                if (b != art) b.recycle();
+                b = scaled;
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.JPEG, 90, out);
+            if (b != art) b.recycle();
+            android.os.Bundle in = new android.os.Bundle();
+            in.putByteArray(com.pdlayer.dynamicisland.DragProvider.EXTRA_DATA, out.toByteArray());
+            android.os.Bundle res = v.getContext().getContentResolver().call(
+                    Uri.parse("content://" + com.pdlayer.dynamicisland.DragProvider.AUTHORITY),
+                    com.pdlayer.dynamicisland.DragProvider.METHOD_PUT, null, in);
+            String s = res == null ? null : res.getString(com.pdlayer.dynamicisland.DragProvider.EXTRA_URI);
+            return s == null ? null : Uri.parse(s);
+        } catch (Throwable t) {
+            XLog.e("drag image failed", t);
+            return null;
+        }
     }
 
     /** Data URI of the item's content intent (SystemUI may read it; the hidden getter is guarded). */

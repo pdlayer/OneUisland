@@ -129,7 +129,7 @@ final class AlarmSource {
         it.accent = ACCENT;
         it.trailing = IslandItem.Trailing.CHRONOMETER;
         it.chronoCountDown = true;
-        it.chronoBase = SystemClock.elapsedRealtime() + (trigger - System.currentTimeMillis());
+        it.chronoBase = trigger; // IslandView counts chronometers against System.currentTimeMillis()
         it.trailingColor = ACCENT;
         it.title = "Будильник";
         it.subtitle = "в " + android.text.format.DateFormat.getTimeFormat(ctx).format(new java.util.Date(trigger));

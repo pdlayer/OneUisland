@@ -23,6 +23,11 @@
             android:name=".SettingsProvider"
             android:authorities="com.pdlayer.dynamicisland.settings"
             android:exported="true" />
+        <provider
+            android:name=".DragProvider"
+            android:authorities="com.pdlayer.dynamicisland.drag"
+            android:exported="true"
+            android:grantUriPermissions="true" />
 
         <activity
             android:name=".SettingsActivity"
