@@ -63,15 +63,71 @@ final class PaySource {
             ctx.registerReceiver(new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context c, Intent i) {
-                    if (!"com.android.nfc".equals(getSentFromPackage())) return; // only the NFC service
+                    String from = getSentFromPackage();
+                    if (TEST_ACTION.equals(i.getAction())) {
+                        // test button in the module's settings; only the module itself may trigger it
+                        if (MODULE.equals(from)) runTest(i.getStringExtra("title"), i.getStringExtra("text"));
+                        return;
+                    }
+                    if (!"com.android.nfc".equals(from)) return; // only the NFC service
                     if ("start".equals(i.getStringExtra("state"))) onTap();
                     else onTapEnd();
                 }
-            }, new IntentFilter("com.pdlayer.dynamicisland.NFC_PAY"), Context.RECEIVER_EXPORTED);
+            }, filter(), Context.RECEIVER_EXPORTED);
         } catch (Throwable t) {
             XLog.e("pay receiver failed", t);
         }
     }
+
+    static final String TEST_ACTION = "com.pdlayer.dynamicisland.PAY_TEST";
+    private static final String MODULE = "com.pdlayer.dynamicisland";
+    static final String TEST_TITLE = "Kaspi Gold";
+    static final String TEST_TEXT = "Покупка 2 500 ₸ в MAGNUM CASH&CARRY. Доступно 120 340,50 ₸";
+
+    private static IntentFilter filter() {
+        IntentFilter f = new IntentFilter("com.pdlayer.dynamicisland.NFC_PAY");
+        f.addAction(TEST_ACTION);
+        return f;
+    }
+
+    /**
+     * Full flow without a terminal: tap (2.5 s) -> waiting for the bank (2 s) -> the given (or sample)
+     * notification text run through the same parser as real bank pushes.
+     */
+    private void runTest(String title, String text) {
+        if (text == null || text.trim().isEmpty()) {
+            title = TEST_TITLE;
+            text = TEST_TEXT;
+        }
+        final String t = title, x = text;
+        main.removeCallbacks(testEnd);
+        main.removeCallbacks(testCharge);
+        testTitle = t;
+        testText = x;
+        tapAt = 0;
+        onTap();
+        main.postDelayed(testEnd, 2500);
+        main.postDelayed(testCharge, 4500);
+    }
+
+    private String testTitle;
+    private String testText;
+    private final Runnable testEnd = this::onTapEnd;
+    private final Runnable testCharge = () -> {
+        if (state != TAP && state != WAIT) return;
+        PayParser.Charge c = PayParser.parse(testTitle, testText);
+        if (c == null) {
+            c = new PayParser.Charge();
+            c.amount = "?";
+            c.currency = "";
+            c.merchant = "Текст не распознан";
+        }
+        charge = c;
+        chargePkg = ctx.getPackageName();
+        chargeIcon = null;
+        chargeApp = testTitle != null && !testTitle.isEmpty() ? testTitle : "Тестовая оплата";
+        setState(DONE, System.currentTimeMillis() + DONE_MS);
+    };
 
     private void onTap() {
         if (!IslandSettings.payments()) return;
