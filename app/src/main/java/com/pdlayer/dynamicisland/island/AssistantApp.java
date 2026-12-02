@@ -125,9 +125,20 @@ public final class AssistantApp {
     }
 
     static void collectAll(List<IslandItem> out, Context ctx) {
+        collectAll(out, ctx, null);
+    }
+
+    /**
+     * While the assistant app itself is on screen its card is hidden (as iOS hides an app's own Live Activity),
+     * and a finished answer is cleared for good: the user is looking at it. Uses SystemUI's own foreground
+     * tracking, so it works even if the in-app hook did not see the activity resume.
+     */
+    static void collectAll(List<IslandItem> out, Context ctx, String foreground) {
         out.removeIf(i -> i.key != null && i.key.contains(TAG));
         for (AssistantApp a : ALL) {
-            IslandItem it = a.item(ctx);
+            boolean onScreen = foreground != null && foreground.equals(a.pkg);
+            if (onScreen && ("done".equals(a.state) || "idle".equals(a.state))) a.state = "idle";
+            IslandItem it = onScreen ? null : a.item(ctx);
             a.syncNotification(ctx, it);
             if (it != null) out.add(it);
         }
