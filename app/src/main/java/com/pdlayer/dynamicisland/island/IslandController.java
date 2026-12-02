@@ -40,6 +40,7 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
     final CastSource cast;
     final ExitAnimationBridge exit;
     final AlertSource alerts;
+    final AlarmSource alarm;
     private final FlashlightSource torch;
     private final StatusBarIconFader fader;
     private final AudioLevels audio = new AudioLevels();
@@ -160,6 +161,7 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
         cast = new CastSource(ctx);
         exit = new ExitAnimationBridge(cl);
         alerts = new AlertSource(ctx, this::requestRefresh);
+        alarm = new AlarmSource(ctx, this::requestRefresh);
         torch = new FlashlightSource(ctx, main, this::requestRefresh);
         fader = new StatusBarIconFader(density);
     }
@@ -180,10 +182,14 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
     public void onNotifications(List<android.service.notification.StatusBarNotification> all) {
         if (Looper.myLooper() != main.getLooper()) {
             List<android.service.notification.StatusBarNotification> copy = new ArrayList<>(all);
-            main.post(() -> alerts.onNotifications(copy));
+            main.post(() -> {
+                alerts.onNotifications(copy);
+                alarm.onNotifications(copy);
+            });
             return;
         }
         alerts.onNotifications(all);
+        alarm.onNotifications(all);
     }
 
     public boolean hasTorch() {
@@ -227,6 +233,7 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
     private void start() {
         media.start();
         alerts.start();
+        alarm.start();
         torch.start();
         VoiceLevels.get().register(ctx, () -> main.post(this::requestRefresh));
         AssistantApp.register(ctx, () -> main.post(this::requestRefresh));
@@ -365,6 +372,7 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
         try { oa.collect(items, hidden, packages); } catch (Throwable t) { XLog.e("oa collect failed", t); }
         try { media.collect(items, oa.foregroundPackage(), hidden, packages); } catch (Throwable t) { XLog.e("media collect failed", t); }
         try { cast.collect(items); } catch (Throwable t) { XLog.e("cast collect failed", t); }
+        try { alarm.collect(items); } catch (Throwable t) { XLog.e("alarm collect failed", t); }
         try { AssistantApp.collectAll(items, ctx); } catch (Throwable t) { XLog.e("assistant collect failed", t); }
         try {
             if (torch.available()) items.removeIf(FlashlightSource::isSystemTorchItem);

@@ -110,6 +110,7 @@ public final class SettingsActivity extends Activity {
         toggle(cards, "Frosted glass design", Settings.FROSTED_CARDS, Settings.DEF_FROSTED_CARDS);
         toggle(cards, "Recent Spotify playlists", Settings.SPOTIFY_RECENTS, Settings.DEF_SPOTIFY_RECENTS);
         toggle(cards, "Synced lyrics (LRCLIB, uses internet)", Settings.LYRICS, Settings.DEF_LYRICS);
+        toggle(cards, "Alarm (countdown 15 min before, ringing alarm)", Settings.ALARM, Settings.DEF_ALARM);
 
         gap(root);
         LinearLayout alerts = group(root, "Alerts");
