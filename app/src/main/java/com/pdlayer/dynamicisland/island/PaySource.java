@@ -212,9 +212,8 @@ final class PaySource {
     }
 
     private IslandItem build() {
-        // A new key per state: the island cross-fades the pill content and swaps the card instead of
-        // replacing the text in place.
-        IslandItem it = new IslandItem(key + ":" + state);
+        // One key for the whole payment: the pill and the card morph in place between states.
+        IslandItem it = new IslandItem(key);
         it.kind = IslandItem.Kind.PAYMENT;
         it.payState = state;
         it.payAt = stateAt;

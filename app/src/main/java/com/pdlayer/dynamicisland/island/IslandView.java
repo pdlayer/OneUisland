@@ -1352,7 +1352,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             IslandItem it = mainIn.content.item;
             if (it.trailing == IslandItem.Trailing.WAVEFORM) waveItem = it;
             need |= it.pulsingDot;
-            need |= it.payState > 0 && (it.payState != PaySource.DONE || System.currentTimeMillis() - it.payAt < 900);
+            need |= it.payState > 0 && (it.payState != PaySource.DONE || System.currentTimeMillis() - it.payAt < 1600
+                    || now() - payTrailAt < 400);
         }
         IslandItem detailed = detailedBubbleItem();
         if (waveItem == null && detailed != null && detailed.trailing == IslandItem.Trailing.WAVEFORM) waveItem = detailed;
@@ -2131,6 +2132,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         boolean reduced = Motion.reduced();
         if (item.payState == PaySource.DONE) {
             float k = reduced ? 1f : clamp01((t - item.payAt) / 420f);
+            float arcsOut = reduced ? 1f : clamp01((t - item.payAt) / 220f);
+            if (arcsOut < 1f) drawPayArcs(c, item, left, midY, size, alpha * (1f - arcsOut), t, true);
             if (item.icon != null && item.iconIsImage) {
                 float s2 = size * (0.6f + 0.4f * easeOutBack(k));
                 float l = left + (size - s2) / 2f;
@@ -2165,19 +2168,139 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             }
             return;
         }
+        drawPayArcs(c, item, left, midY, size, alpha, t, false);
+    }
+
+    private void drawPayArcs(Canvas c, IslandItem item, float left, float midY, float size, float alpha, long t, boolean green) {
+        boolean reduced = Motion.reduced();
         payPaint.setStyle(Paint.Style.STROKE);
         payPaint.setStrokeCap(Paint.Cap.ROUND);
         payPaint.setStrokeWidth(size * 0.11f);
         float cx = left + size * 0.22f;
+        float toGreen = green ? 1f : item.payState == PaySource.WAIT ? (reduced ? 1f : clamp01((t - item.payAt) / 400f)) : 0f;
         for (int k = 1; k <= 3; k++) {
             float rad = size * 0.25f * k;
             float ph = reduced ? 1f : 0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 2.4 - k * 0.9);
             float a = item.payState == PaySource.TAP ? 0.3f + 0.7f * ph : 0.45f + 0.55f * ph;
-            int col = k == 3 && item.payState == PaySource.WAIT ? PaySource.ACCENT : 0xFFFFFFFF;
-            payPaint.setColor(Colors.withAlpha(col, alpha * a));
+            // the green climbs from the outer arc inwards while waiting for the bank
+            float g = clamp01(toGreen * 3f - (3 - k));
+            payPaint.setColor(Colors.withAlpha(payMix(0xFFFFFFFF, PaySource.ACCENT, g), alpha * a));
             payArc.set(cx - rad, midY - rad, cx + rad, midY + rad);
             c.drawArc(payArc, -50f, 100f, false, payPaint);
         }
+    }
+
+    private final java.util.HashMap<String, PayBody> payBodies = new java.util.HashMap<>();
+    private RadialGradient payGlowWhite;
+    private RadialGradient payGlowGreen;
+    private final android.graphics.Matrix payGlowMatrix = new android.graphics.Matrix();
+    private final Paint payGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path payClip = new Path();
+    private String payTrailKey;
+    private String payTrailCur;
+    private String payTrailPrev;
+    private long payTrailAt;
+    private static final String PAY_DOTS = "\u0000dots";
+
+    private static int payMix(int a, int b, float t) {
+        t = clamp01(t);
+        int aa = a >>> 24, ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
+        int ba = b >>> 24, br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF;
+        return (Math.round(aa + (ba - aa) * t) << 24) | (Math.round(ar + (br - ar) * t) << 16)
+                | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t);
+    }
+
+    /** Soft radial light; white or green, scaled with a matrix so no shader is allocated per frame. */
+    private void drawPayGlow(Canvas c, float cx, float cy, float radius, boolean green, float alpha) {
+        if (alpha <= 0.003f || radius <= 0f) return;
+        if (payGlowWhite == null) {
+            payGlowWhite = new RadialGradient(0f, 0f, 1f, new int[] {0xFFFFFFFF, 0x55FFFFFF, 0x00FFFFFF},
+                    new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+            payGlowGreen = new RadialGradient(0f, 0f, 1f, new int[] {0xFF34C759, 0x5534C759, 0x0034C759},
+                    new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+        }
+        RadialGradient g = green ? payGlowGreen : payGlowWhite;
+        payGlowMatrix.setScale(radius, radius);
+        payGlowMatrix.postTranslate(cx, cy);
+        g.setLocalMatrix(payGlowMatrix);
+        payGlowPaint.setShader(g);
+        payGlowPaint.setAlpha(Math.round(255 * clamp01(alpha)));
+        c.drawCircle(cx, cy, radius, payGlowPaint);
+    }
+
+    /**
+     * Light inside the pill, clipped to it. Tap: white glow breathing behind the contactless arcs.
+     * Waiting: the glow turns green. Done: a green flash spreads from the icon across the pill, then a faint
+     * green tint stays while the result is shown.
+     */
+    private void drawPayPillGlow(Canvas c, IslandItem item, RectF s, float iconCx, float alpha) {
+        long t = System.currentTimeMillis();
+        boolean reduced = Motion.reduced();
+        int save = c.save();
+        payClip.rewind();
+        payClip.addRoundRect(s, s.height() / 2f, s.height() / 2f, Path.Direction.CW);
+        c.clipPath(payClip);
+        float cy = s.centerY();
+        if (item.payState == PaySource.DONE) {
+            float k = reduced ? 1f : clamp01((t - item.payAt) / 900f);
+            float e = 1f - (1f - k) * (1f - k) * (1f - k);
+            float radius = s.height() + (s.width() * 1.1f - s.height()) * e;
+            drawPayGlow(c, iconCx, cy, radius, true, alpha * (0.62f * (1f - k) + 0.16f));
+        } else {
+            float breathe = reduced ? 0.5f : 0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 1.4);
+            float toGreen = item.payState == PaySource.WAIT ? (reduced ? 1f : clamp01((t - item.payAt) / 400f)) : 0f;
+            float r = s.height() * (1.3f + 0.25f * breathe);
+            float a = alpha * (0.16f + 0.16f * breathe);
+            drawPayGlow(c, iconCx, cy, r, false, a * (1f - toGreen));
+            drawPayGlow(c, iconCx, cy, r, true, a * toGreen);
+        }
+        c.restoreToCount(save);
+    }
+
+    /**
+     * Trailing slot of a payment pill. When it changes (status -> dots -> amount) the old one slides up and
+     * fades out, then the new one slides in from below (One UI: text never overlaps). The amount arrives
+     * green and settles to white.
+     */
+    private void drawPayTrailing(Canvas c, IslandItem item, String text, float right, float midY, float w, float alpha) {
+        String repr = item.payState == PaySource.WAIT ? PAY_DOTS : text;
+        long t = now();
+        if (!item.key.equals(payTrailKey)) {
+            payTrailKey = item.key;
+            payTrailCur = repr;
+            payTrailPrev = null;
+            payTrailAt = 0;
+        } else if (repr != null && !repr.equals(payTrailCur)) {
+            payTrailPrev = payTrailCur;
+            payTrailCur = repr;
+            payTrailAt = t;
+        }
+        float k = payTrailPrev == null || Motion.reduced() ? 1f : clamp01((t - payTrailAt) / 360f);
+        if (k >= 1f) payTrailPrev = null;
+        float out = clamp01(k / 0.4f);
+        float in = clamp01((k - 0.35f) / 0.65f);
+        float shift = dp(7);
+        if (payTrailPrev != null) {
+            drawPayTrailPart(c, item, payTrailPrev, right, midY - shift * out, w, alpha * (1f - out), false);
+        }
+        drawPayTrailPart(c, item, payTrailCur, right, midY + shift * (1f - easeOutCubic(in)), w, alpha * in, true);
+    }
+
+    private void drawPayTrailPart(Canvas c, IslandItem item, String repr, float right, float midY, float w, float alpha,
+                                  boolean current) {
+        if (repr == null || alpha <= 0.003f) return;
+        if (PAY_DOTS.equals(repr)) {
+            drawPayDots(c, right - Math.max(w, dp(22)), right, midY, alpha);
+            return;
+        }
+        int color = 0xFFFFFFFF;
+        if (current && item.payState == PaySource.DONE) {
+            float k = Motion.reduced() ? 1f : clamp01((System.currentTimeMillis() - item.payAt - 500) / 900f);
+            color = payMix(PaySource.ACCENT, 0xFFFFFFFF, k);
+        }
+        trailPaint.setColor(Colors.withAlpha(color, alpha));
+        Paint.FontMetrics fm = trailPaint.getFontMetrics();
+        c.drawText(repr, right - trailPaint.measureText(repr), midY - (fm.ascent + fm.descent) / 2f, trailPaint);
     }
 
     /** Waiting for the bank: three dots that brighten one after another, in the trailing slot. */
@@ -2284,8 +2407,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         switch (item.trailing) {
             case TEXT:
             case CHRONOMETER: {
-                if (item.payState == PaySource.WAIT) {
-                    drawPayDots(c, right - w, right, midY, alpha);
+                if (item.payState > 0) {
+                    drawPayTrailing(c, item, text, right, midY, w, alpha);
                     break;
                 }
                 if (text == null) return;
@@ -2548,6 +2671,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 }
                 return;
             }
+            if (item.payState > 0) drawPayPillGlow(c, item, s, s.left + padding + lead / 2f, alpha);
             drawLeadingMono(c, item, s.left + padding, midY, lead, alpha);
             if (trailW > 0) drawTrailing(c, item, trailText, s.right - padding, midY, trailW, alpha);
         }
@@ -2993,9 +3117,19 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         String amount;
         String balance;
 
+        PayBody prev;
+        long bornAt;
+
         PayBody(IslandItem item, float w) {
             super(item, w);
             done = item.payState == PaySource.DONE && item.pay != null;
+            if (payBodies.size() > 8) payBodies.clear();
+            PayBody old = payBodies.put(item.key, this);
+            if (old != null && old.item.payState != item.payState) {
+                prev = old;
+                prev.prev = null;
+                bornAt = now();
+            }
             titleP.setTypeface(Fonts.of(600));
             titleP.setTextSize(sp(16f));
             subP.setTypeface(Fonts.of(400));
@@ -3031,6 +3165,46 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
         @Override
         void draw(Canvas c, float x, float y, float alpha, long el) {
+            if (alpha <= 0.01f) return;
+            drawWash(c, x, y, alpha);
+            if (prev != null) {
+                // previous state fades out first, then this one comes in (text never overlaps)
+                float k = Motion.reduced() ? 1f : clamp01((now() - bornAt) / 420f);
+                float out = clamp01(k / 0.4f);
+                if (out < 1f) prev.drawContent(c, x, y, alpha * (1f - out), Long.MAX_VALUE / 4);
+                float in = clamp01((k - 0.35f) / 0.65f);
+                if (k >= 1f) prev = null;
+                else scheduleFrame();
+                drawContent(c, x, y, alpha * in, (long) (in * 600));
+                return;
+            }
+            drawContent(c, x, y, alpha, el);
+        }
+
+        /**
+         * Colour in the card. Tap: white light breathing behind the contactless badge. Waiting: it turns green.
+         * Done: a green wash spreads from the bank icon over the card, then a faint green tint remains.
+         */
+        private void drawWash(Canvas c, float x, float y, float alpha) {
+            long t = System.currentTimeMillis();
+            boolean reduced = Motion.reduced();
+            float cx = x + inset + iconSize / 2f, cy = y + h / 2f;
+            if (done) {
+                float k = reduced ? 1f : clamp01((t - item.payAt) / 1100f);
+                float e = 1f - (1f - k) * (1f - k) * (1f - k);
+                drawPayGlow(c, cx, cy, iconSize + (w * 1.2f - iconSize) * e, true, alpha * (0.5f * (1f - k) + 0.14f));
+                if (k < 1f) scheduleFrame();
+            } else {
+                float b = reduced ? 0.5f : 0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 1.4);
+                float g = item.payState == PaySource.WAIT ? (reduced ? 1f : clamp01((t - item.payAt) / 400f)) : 0f;
+                float r = iconSize * (1.5f + 0.4f * b);
+                float a = alpha * (0.18f + 0.14f * b);
+                drawPayGlow(c, cx, cy, r, false, a * (1f - g));
+                drawPayGlow(c, cx, cy, r, true, a * g);
+            }
+        }
+
+        void drawContent(Canvas c, float x, float y, float alpha, long el) {
             if (alpha <= 0.01f) return;
             // Rows come in one after another (icon, text, amount), each sliding up 8dp as it fades in.
             float r0 = rowAlpha(el, 0), r1 = rowAlpha(el, 1), r2 = rowAlpha(el, 2);
@@ -3072,7 +3246,9 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             float right = x + w - inset;
             if (done) {
                 float d2 = (1f - r2) * dp(10);
-                amountP.setColor(Colors.withAlpha(0xFFFFFFFF, a2));
+                float settle = Motion.reduced() ? 1f : clamp01((System.currentTimeMillis() - item.payAt - 500) / 900f);
+                amountP.setColor(Colors.withAlpha(payMix(PaySource.ACCENT, 0xFFFFFFFF, settle), a2));
+                if (settle < 1f) scheduleFrame();
                 Paint.FontMetrics af = amountP.getFontMetrics();
                 float amountBase = balance != null ? titleBase - d1 + d2 : cy - (af.ascent + af.descent) / 2f + d2;
                 c.drawText(amount, right, amountBase, amountP);
