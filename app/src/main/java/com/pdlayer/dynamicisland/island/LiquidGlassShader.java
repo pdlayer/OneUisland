@@ -111,6 +111,9 @@ final class LiquidGlassShader {
         if (frame != lastBitmap) {
             lastBitmap = frame;
             input = new BitmapShader(frame, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            // A bitmap read from AGSL is sampled nearest-neighbour unless asked otherwise: the low-res
+            // capture then shows up as visible blocks. Linear filtering makes it a smooth blur.
+            input.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
         }
         while (shaders.size() <= index) shaders.add(new RuntimeShader(SRC));
         RuntimeShader s = shaders.get(index);
