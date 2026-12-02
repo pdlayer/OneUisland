@@ -12,6 +12,7 @@ public final class IslandItem {
     public enum Kind {
         CALL(100),
         ALARM(95),
+        PAYMENT(92),
         NAVIGATION(90),
         RECORDING(80),
         TIMER(70),
@@ -146,6 +147,9 @@ public final class IslandItem {
     /** Drag-out payload: plain text or link, and an optional content URI. */
     public CharSequence shareText;
     public android.net.Uri shareUri;
+    /** Card payment: parsed charge (when the bank notification arrived) and PaySource state (1 tap, 2 wait, 3 done). */
+    public PayParser.Charge pay;
+    public int payState;
 
     public boolean alert;
     public boolean iconColor;

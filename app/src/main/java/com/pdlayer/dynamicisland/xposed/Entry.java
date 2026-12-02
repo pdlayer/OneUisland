@@ -8,6 +8,7 @@ public final class Entry implements IXposedHookLoadPackage {
     private static boolean voiceInstalled;
     private static boolean claudeInstalled;
     private static boolean gptInstalled;
+    private static boolean nfcInstalled;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
@@ -49,6 +50,16 @@ public final class Entry implements IXposedHookLoadPackage {
                 GptHook.install(lpparam.classLoader);
             } catch (Throwable t) {
                 XLog.e("chatgpt install failed", t);
+            }
+        }
+        if (NfcPayHook.PACKAGE.equals(lpparam.packageName)
+                && NfcPayHook.PACKAGE.equals(lpparam.processName)
+                && !nfcInstalled) {
+            nfcInstalled = true;
+            try {
+                NfcPayHook.install(lpparam.classLoader);
+            } catch (Throwable t) {
+                XLog.e("nfc install failed", t);
             }
         }
 
