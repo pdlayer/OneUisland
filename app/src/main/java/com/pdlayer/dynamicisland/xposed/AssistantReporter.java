@@ -115,12 +115,12 @@ final class AssistantReporter {
     private static void watchForeground() {
         if (foregroundWatch) return;
         try {
-            android.app.Application app = (android.app.Application) Class.forName("android.app.ActivityThread")
+            android.app.Application application = (android.app.Application) Class.forName("android.app.ActivityThread")
                     .getMethod("currentApplication").invoke(null);
-            if (app == null) return;
+            if (application == null) return;
             foregroundWatch = true;
             XLog.i("assistant " + app + ": watching activity resumes");
-            app.registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+            application.registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
                 @Override
                 public void onActivityResumed(android.app.Activity a) {
                     synchronized (AssistantReporter.class) {
@@ -169,6 +169,7 @@ final class AssistantReporter {
             sentAt = SystemClock.uptimeMillis();
             out = state;
             if (DONE.equals(out) && !WORKING.equals(sentState) && !DONE.equals(sentState)) out = IDLE;
+            if (!out.equals(sentState)) XLog.i("assistant " + app + ": send " + sentState + " -> " + out);
             sentState = out;
             list = stages.toArray(new String[0]);
             kindList = kinds.toArray(new String[0]);

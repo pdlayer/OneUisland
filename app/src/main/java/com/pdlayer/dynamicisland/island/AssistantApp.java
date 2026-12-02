@@ -116,12 +116,17 @@ public final class AssistantApp {
         ctx.registerReceiver(new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent i) {
-                String app = i.getStringExtra("app");
-                AssistantApp a = "chatgpt".equals(app) ? CHATGPT : CLAUDE;
-                if (ACTION_DISMISS.equals(i.getAction())) a.dismiss();
-                else a.accept(i);
+                try {
+                    String app = i.getStringExtra("app");
+                    AssistantApp a = "chatgpt".equals(app) ? CHATGPT : CLAUDE;
+                    if (ACTION_DISMISS.equals(i.getAction())) a.dismiss();
+                    else a.accept(i);
+                } catch (Throwable t) {
+                    XLog.e("assistant receive", t);
+                }
             }
         }, filter(), Context.RECEIVER_EXPORTED);
+        XLog.i("assistant receiver registered");
     }
 
     static void collectAll(List<IslandItem> out, Context ctx) {
