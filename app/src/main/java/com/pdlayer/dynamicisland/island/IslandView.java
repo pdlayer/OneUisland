@@ -340,6 +340,9 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             split.setParams(0.36f, 0.88f);
         }
         cardStroke.setStrokeWidth(outlineW);
+        for (Card c : cards) {
+            c.body = makeBody(c.item, c.body.w);
+        }
         if (mode == Mode.COMPACT) {
             height.animateTo(pillH);
         }
@@ -2795,7 +2798,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     private static final float FROST_GLOW = 0.2f;
 
     private boolean frostOn() {
-        return blur != null && blur.available() && IslandSettings.frostedCards();
+        return IslandSettings.style() != com.pdlayer.dynamicisland.Settings.STYLE_IOS
+                && blur != null && blur.available() && IslandSettings.frostedCards();
     }
 
     private int frostBg(Btn b) {
@@ -4294,10 +4298,20 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         }
 
         private void addControl(int glyph, float centerX, Runnable r, boolean circle) {
+            int st = IslandSettings.style();
             Btn b = new Btn();
             b.glyph = glyph;
-            b.circle = circle;
-            b.bg = 0x24FFFFFF;
+            if (st == com.pdlayer.dynamicisland.Settings.STYLE_IOS) {
+                b.circle = false;
+                b.bg = 0x00000000;
+            } else if (st == com.pdlayer.dynamicisland.Settings.STYLE_MIUIX) {
+                b.circle = true;
+                b.bg = 0x24FFFFFF;
+            } else {
+                // One UI 9: tonal circular pill only on Play/Pause, bare glyphs on Prev/Next
+                b.circle = circle;
+                b.bg = circle ? 0x2EFFFFFF : 0x00000000;
+            }
             b.run = r;
             float s = circle ? controlH : controlH * 0.84f;
             b.r.set(centerX - s / 2f, controlsTop + (controlH - s) / 2f, centerX + s / 2f, controlsTop + (controlH + s) / 2f);
@@ -4322,11 +4336,16 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             MediaFx fx = mediaFx(item);
             fx.advance(nowT);
             fx.drawGlow(c, x, y, w, h, playerH, alpha, nowT);
+            int st = IslandSettings.style();
             float r0 = rowAlpha(el, 0);
             float a0 = alpha * r0;
             float dy0 = (1f - r0) * dp(8);
-            fx.drawWave(c, x, y, w, h, x + pad + art / 2f, y + pad + dy0 + art / 2f, art, alpha, nowT);
-            fx.drawArt(c, x + pad, y + pad + dy0, art, a0, dp(12), nowT);
+            if (st == com.pdlayer.dynamicisland.Settings.STYLE_MIUIX) {
+                fx.drawWave(c, x, y, w, h, x + pad + art / 2f, y + pad + dy0 + art / 2f, art, alpha, nowT);
+            }
+            float artCorner = st == com.pdlayer.dynamicisland.Settings.STYLE_ONEUI9 ? dp(18)
+                    : st == com.pdlayer.dynamicisland.Settings.STYLE_IOS ? dp(14) : dp(12);
+            fx.drawArt(c, x + pad, y + pad + dy0, art, a0, artCorner, nowT);
             float tx = x + pad + art + dp(14);
             float textH = (title != null ? title.getHeight() : 0) + (artist != null ? dp(3) + artist.getHeight() : 0);
             float ty = y + pad + dy0 + (art - textH) / 2f;
@@ -4359,23 +4378,49 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 cur = formatTimePadded((long) (seekFraction * Math.max(0, item.mediaDuration)));
                 c.drawText(cur, x + pad, base, smallPaint);
             }
-            float bh = dragged ? dp(7f) : dp(3.5f);
-            tmpRect.set(barL, sy - bh / 2f, barR, sy + bh / 2f);
-            fillPaint.setColor(Colors.withAlpha(0x33FFFFFF, a1));
-            c.drawRoundRect(tmpRect, bh / 2f, bh / 2f, fillPaint);
             float p = dragged ? seekFraction : (item.mediaDuration > 0 ? clamp01(pos / (float) item.mediaDuration) : 0f);
-            tmpRect.right = barL + Math.max(bh * 2.4f, (barR - barL) * p);
-            float head = tmpRect.right;
-            float glowA = a1 * (0.8f + fx.liveness(nowT) * (0.05f + 0.15f * (float) Math.sin(fx.seekPhase)));
-            int tint = Colors.blend(fx.accent(nowT), 0xFFFFFFFF, 0.45f);
-            drawBeam(c, head - bh * 0.5f, sy, bh, barL, glowA, Colors.blend(tint, 0xFFFFFFFF, 0.4f));
-            glowPaint.setColor(Colors.withAlpha(0xFFFFFFFF, glowA * 0.5f));
-            c.drawCircle(head - bh * 0.6f, sy, bh * 1.1f, glowPaint);
-            fillPaint.setColor(0xFFFFFFFF);
-            fillPaint.setShader(new LinearGradient(barL, 0, head, 0, Colors.withAlpha(tint, a1),
-                    Colors.withAlpha(0xFFFFFFFF, a1), Shader.TileMode.CLAMP));
-            c.drawRoundRect(tmpRect, bh / 2f, bh / 2f, fillPaint);
-            fillPaint.setShader(null);
+            if (st == com.pdlayer.dynamicisland.Settings.STYLE_IOS) {
+                // iOS pre-26: crisp flat white pill bar on grey track, no beam, no glow, no thumb knob
+                float ibh = dragged ? dp(7.5f) : dp(5f);
+                tmpRect.set(barL, sy - ibh / 2f, barR, sy + ibh / 2f);
+                fillPaint.setColor(Colors.withAlpha(0x38FFFFFF, a1));
+                c.drawRoundRect(tmpRect, ibh / 2f, ibh / 2f, fillPaint);
+                tmpRect.right = barL + Math.max(ibh, (barR - barL) * p);
+                fillPaint.setColor(Colors.withAlpha(0xFFFFFFFF, a1));
+                c.drawRoundRect(tmpRect, ibh / 2f, ibh / 2f, fillPaint);
+            } else if (st == com.pdlayer.dynamicisland.Settings.STYLE_ONEUI9) {
+                // One UI 9: clean pill track + soft album-tinted fill + crisp circular white thumb dot
+                float obh = dragged ? dp(6f) : dp(4f);
+                tmpRect.set(barL, sy - obh / 2f, barR, sy + obh / 2f);
+                fillPaint.setColor(Colors.withAlpha(0x30FFFFFF, a1));
+                c.drawRoundRect(tmpRect, obh / 2f, obh / 2f, fillPaint);
+                float head = barL + (barR - barL) * p;
+                tmpRect.right = Math.max(barL + obh, head);
+                int tint = Colors.blend(fx.accent(nowT), 0xFFFFFFFF, 0.50f);
+                fillPaint.setColor(Colors.withAlpha(tint, a1));
+                c.drawRoundRect(tmpRect, obh / 2f, obh / 2f, fillPaint);
+                float thumbR = dragged ? dp(7f) : dp(5f);
+                fillPaint.setColor(Colors.withAlpha(0xFFFFFFFF, a1));
+                c.drawCircle(Math.max(barL + thumbR, Math.min(barR - thumbR, head)), sy, thumbR, fillPaint);
+            } else {
+                // MIUIX / HyperOS: full spotlight beam cone + glowing head halo + gradient bar
+                float bh = dragged ? dp(7f) : dp(3.5f);
+                tmpRect.set(barL, sy - bh / 2f, barR, sy + bh / 2f);
+                fillPaint.setColor(Colors.withAlpha(0x33FFFFFF, a1));
+                c.drawRoundRect(tmpRect, bh / 2f, bh / 2f, fillPaint);
+                tmpRect.right = barL + Math.max(bh * 2.4f, (barR - barL) * p);
+                float head = tmpRect.right;
+                float glowA = a1 * (0.8f + fx.liveness(nowT) * (0.05f + 0.15f * (float) Math.sin(fx.seekPhase)));
+                int tint = Colors.blend(fx.accent(nowT), 0xFFFFFFFF, 0.45f);
+                drawBeam(c, head - bh * 0.5f, sy, bh, barL, glowA, Colors.blend(tint, 0xFFFFFFFF, 0.4f));
+                glowPaint.setColor(Colors.withAlpha(0xFFFFFFFF, glowA * 0.5f));
+                c.drawCircle(head - bh * 0.6f, sy, bh * 1.1f, glowPaint);
+                fillPaint.setColor(0xFFFFFFFF);
+                fillPaint.setShader(new LinearGradient(barL, 0, head, 0, Colors.withAlpha(tint, a1),
+                        Colors.withAlpha(0xFFFFFFFF, a1), Shader.TileMode.CLAMP));
+                c.drawRoundRect(tmpRect, bh / 2f, bh / 2f, fillPaint);
+                fillPaint.setShader(null);
+            }
 
             float r2 = rowAlpha(el, 2);
             drawButtons(c, x, y + (1f - r2) * dp(8), alpha * r2);
