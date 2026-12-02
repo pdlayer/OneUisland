@@ -165,6 +165,62 @@ final class Glyphs {
         paint.setStrokeWidth(0f);
     }
 
+    /**
+     * Play <-> Pause morph. t = 0 is the play triangle, t = 1 the two pause bars. The triangle is split
+     * into two halves, and each half morphs point by point into one bar, so the glyph never pops.
+     */
+    static void drawPlayPause(Canvas c, float cx, float cy, float size, float t, Paint paint) {
+        if (t <= 0.001f) {
+            draw(c, PLAY, cx, cy, size, paint);
+            return;
+        }
+        if (t >= 0.999f) {
+            draw(c, PAUSE, cx, cy, size, paint);
+            return;
+        }
+        float h = size / 2f;
+        float w = size * 0.78f;
+        float left = cx - w * 0.38f;
+        float top = cy - h * 0.82f;
+        float bot = cy + h * 0.82f;
+        float tip = left + w * 0.86f;
+        float mid = (left + tip) / 2f;
+        float topMid = (top + cy) / 2f;
+        float botMid = (bot + cy) / 2f;
+        float bw = size * 0.22f;
+        float gap = size * 0.18f;
+        float pt = cy - h * 0.8f;
+        float pb = cy + h * 0.8f;
+        float l0 = cx - gap / 2f - bw, l1 = cx - gap / 2f, r0 = cx + gap / 2f, r1 = cx + gap / 2f + bw;
+        Path p = PATH;
+        p.reset();
+        quad(p, t,
+                left, top, l0, pt,
+                mid, topMid, l1, pt,
+                mid, botMid, l1, pb,
+                left, bot, l0, pb);
+        quad(p, t,
+                mid, topMid, r0, pt,
+                tip, cy, r1, pt,
+                tip, cy, r1, pb,
+                mid, botMid, r0, pb);
+        roundJoin(paint, size);
+        c.drawPath(p, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    private static void quad(Path p, float t,
+                             float ax, float ay, float bx, float by,
+                             float cx1, float cy1, float dx, float dy,
+                             float ex, float ey, float fx, float fy,
+                             float gx, float gy, float hx, float hy) {
+        p.moveTo(ax + (bx - ax) * t, ay + (by - ay) * t);
+        p.lineTo(cx1 + (dx - cx1) * t, cy1 + (dy - cy1) * t);
+        p.lineTo(ex + (fx - ex) * t, ey + (fy - ey) * t);
+        p.lineTo(gx + (hx - gx) * t, gy + (hy - gy) * t);
+        p.close();
+    }
+
     private static void roundJoin(Paint paint, float size) {
         paint.setStyle(Paint.Style.FILL_AND_STROKE);
         paint.setStrokeJoin(Paint.Join.ROUND);

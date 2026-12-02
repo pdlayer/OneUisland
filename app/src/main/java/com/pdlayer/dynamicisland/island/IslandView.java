@@ -2860,6 +2860,13 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         boolean tile;
         Runnable run;
         IslandItem.Action action;
+        /** >= 0: play/pause button drawn as a morph between the two glyphs (0 play, 1 pause). */
+        float morph = -1f;
+    }
+
+    private static void drawButtonGlyph(Canvas c, Btn b, float cx, float cy, float size, Paint paint) {
+        if (b.morph >= 0f) Glyphs.drawPlayPause(c, cx, cy, size, b.morph, paint);
+        else Glyphs.draw(c, b.glyph, cx, cy, size, paint);
     }
 
     private static final int FROST_BUTTON = 0x38FFFFFF;
@@ -2988,7 +2995,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                     if (b.glyph != 0) {
                         fillPaint.setColor(Colors.withAlpha(b.bg == 0xFFFFFFFF ? 0xFF000000 : 0xFFFFFFFF, alpha));
                         if (b.glyph == Glyphs.PLAY || b.glyph == Glyphs.PAUSE) gs = tmpRect.height() * 0.4f;
-                        Glyphs.draw(c, b.glyph, tmpRect.centerX(), tmpRect.centerY(), gs, fillPaint);
+                        drawButtonGlyph(c, b, tmpRect.centerX(), tmpRect.centerY(), gs, fillPaint);
                     } else if (b.icon != null) {
                         drawDrawable(c, b.icon, false, b.iconTint != 0 ? b.iconTint : 0xFFFFFFFF,
                                 tmpRect.centerX() - gs / 2f, tmpRect.centerY() - gs / 2f, gs, alpha, 0);
@@ -2997,7 +3004,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                     }
                 } else if (b.glyph != 0) {
                     fillPaint.setColor(Colors.withAlpha(0xFFFFFFFF, alpha));
-                    Glyphs.draw(c, b.glyph, tmpRect.centerX(), tmpRect.centerY(), tmpRect.height() * 0.5f, fillPaint);
+                    drawButtonGlyph(c, b, tmpRect.centerX(), tmpRect.centerY(), tmpRect.height() * 0.5f, fillPaint);
                 } else {
                     fillPaint.setColor(Colors.withAlpha(frostBg(b), alpha));
                     c.drawRoundRect(tmpRect, tmpRect.height() / 2f, tmpRect.height() / 2f, fillPaint);
@@ -3917,6 +3924,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     private static final float PAUSED_ART_SHRINK = 0.16f;
     private static final float PAUSED_ART_DIM = 0.42f;
     private static final long PAUSE_ART_MS = 260;
+    private static final long PLAY_MORPH_MS = 280;
+    private static final long OPTIMISTIC_MS = 1500;
     private static final long PAUSE_ART_DELAY_MS = 80;
     private static final long STALE_MS = 400;
 
@@ -4025,7 +4034,27 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         final Tween speed = new Tween(1f, FX_EASE_MS);
         final Tween glow = new Tween(1f, FX_EASE_MS);
         final Tween pause = new Tween(0f, PAUSE_ART_MS);
+        final Tween playMorph = new Tween(1f, PLAY_MORPH_MS);
+        int optimistic = -1;
+        long optimisticAt;
         boolean primed;
+
+        /** Tap on play/pause: start the morph right away, before the media session reports the new state. */
+        void flipPlayPause(boolean nowPlaying, long now) {
+            optimistic = nowPlaying ? 0 : 1;
+            optimisticAt = now;
+            playMorph.set(optimistic, now);
+        }
+
+        float playMorph(IslandItem item, long now) {
+            boolean target = item.playing;
+            if (optimistic >= 0) {
+                if ((optimistic == 1) == item.playing || now - optimisticAt > OPTIMISTIC_MS) optimistic = -1;
+                else target = optimistic == 1;
+            }
+            playMorph.set(target ? 1f : 0f, now);
+            return playMorph.value(now);
+        }
 
         float pauseAmount(long now) {
             pause.set(pausedSince != 0 && now - pausedSince >= PAUSE_ART_DELAY_MS ? 1f : 0f, now);
@@ -4073,6 +4102,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 speed.set(item.playing ? 1f : PAUSED_SPEED, now - FX_EASE_MS);
                 glow.set(item.playing ? 1f : PAUSED_GLOW, now - FX_EASE_MS);
                 pause.set(item.playing ? 0f : 1f, now - PAUSE_ART_MS);
+                playMorph.set(item.playing ? 1f : 0f, now - PLAY_MORPH_MS);
                 if (!item.playing) pausedSince = now - PAUSE_ART_DELAY_MS;
                 accentFrom = accentTo = item.accent;
                 accentStart = now - FX_COLOR_MS;
@@ -4164,7 +4194,8 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         }
 
         boolean animating(long now) {
-            return speed.running(now) || glow.running(now) || pause.running(now) || now - accentStart < FX_COLOR_MS
+            return speed.running(now) || glow.running(now) || pause.running(now) || playMorph.running(now)
+                    || now - accentStart < FX_COLOR_MS
                     || now - flipStart < FLIP_MS || now - waveStart < WAVE_MS
                     || (pausedSince != 0 && now - pausedSince < PAUSE_DIM_DELAY_MS + 50);
         }
@@ -4309,6 +4340,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         float barRight;
         float playerH;
 
+        Btn playBtn;
         static final int LYRIC_ROWS = 3;
         static final long LYRIC_LEAD_MS = 150;
         static final float LYRIC_TAU_S = 0.11f;
@@ -4396,7 +4428,12 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             float span = w - pad * 2;
             if (item.mediaCustom.size() > 0) addCustom(item.mediaCustom.get(0), pad + span * 0.08f);
             addControl(Glyphs.PREV, pad + span * 0.30f, item.mediaPrev, false);
-            addControl(item.playing ? Glyphs.PAUSE : Glyphs.PLAY, pad + span * 0.5f, item.mediaPlayPause, true);
+            Runnable pp = item.mediaPlayPause == null ? null : () -> {
+                mediaFx(item).flipPlayPause(item.playing, now());
+                scheduleFrame();
+                item.mediaPlayPause.run();
+            };
+            playBtn = addControl(item.playing ? Glyphs.PAUSE : Glyphs.PLAY, pad + span * 0.5f, pp, true);
             addControl(Glyphs.NEXT, pad + span * 0.70f, item.mediaNext, false);
             if (item.mediaCustom.size() > 1) addCustom(item.mediaCustom.get(1), pad + span * 0.92f);
             h = controlsTop + controlH + dp(14);
@@ -4494,7 +4531,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             }
         }
 
-        private void addControl(int glyph, float centerX, Runnable r, boolean circle) {
+        private Btn addControl(int glyph, float centerX, Runnable r, boolean circle) {
             int st = IslandSettings.style();
             Btn b = new Btn();
             b.glyph = glyph;
@@ -4513,6 +4550,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             float s = circle ? controlH : controlH * 0.84f;
             b.r.set(centerX - s / 2f, controlsTop + (controlH - s) / 2f, centerX + s / 2f, controlsTop + (controlH + s) / 2f);
             buttons.add(b);
+            return b;
         }
 
         private void addCustom(IslandItem.Action a, float centerX) {
@@ -4624,6 +4662,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             }
 
             float r2 = rowAlpha(el, 2);
+            if (playBtn != null) playBtn.morph = fx.playMorph(item, nowT);
             drawButtons(c, x, y + (1f - r2) * dp(8), alpha * r2);
         }
     }
