@@ -182,6 +182,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     private final RectF cardRect = new RectF();
     private final RectF tmpRect = new RectF();
     private final Path clipPath = new Path();
+    private final Path cardShape = new Path();
     private final Path neckPath = new Path();
 
     private float downX;
@@ -300,6 +301,41 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private static void go(Spring spring, float target, Motion.Spec spec) {
         spring.animateTo(target, spec.response, spec.damping);
+    }
+
+    /** MIUIX follows Folme: shrink by 10dp on the longer side, never below 0.9. Others keep 0.94. */
+    private float pressScale() {
+        if (!Motion.miuix()) return 0.94f;
+        float size = Math.max(width.value(), height.value());
+        if (size <= dp(10)) return 0.94f;
+        return Math.max((size - dp(10)) / size, 0.9f);
+    }
+
+    /**
+     * HyperOS continuous ("squircle") corner, after the miuix reconstruction: the corner starts 1.1x the
+     * radius away from the vertex and uses a 0.643 Bezier handle; it blends into a circular arc once the
+     * radius exceeds pi/4 of half the short side, so capsules stay round.
+     */
+    private void squircle(Path path, RectF rect, float radius) {
+        path.reset();
+        float half = Math.min(rect.width(), rect.height()) / 2f;
+        if (half <= 0f) return;
+        radius = Math.min(radius, half);
+        float blend = clamp01((radius / half - 0.7853982f) / (1f - 0.7853982f));
+        float ext = Math.min(radius * lerp(1.1f, 1f, blend), half);
+        float k = lerp(0.643f, 0.5522848f, blend);
+        float h = ext * (1f - k);
+        float l = rect.left, t = rect.top, rr = rect.right, b = rect.bottom;
+        path.moveTo(l + ext, t);
+        path.lineTo(rr - ext, t);
+        path.cubicTo(rr - h, t, rr, t + h, rr, t + ext);
+        path.lineTo(rr, b - ext);
+        path.cubicTo(rr, b - h, rr - h, b, rr - ext, b);
+        path.lineTo(l + ext, b);
+        path.cubicTo(l + h, b, l, b - h, l, b - ext);
+        path.lineTo(l, t + ext);
+        path.cubicTo(l, t + h, l + h, t, l + ext, t);
+        path.close();
     }
 
     private void applyStyle() {
@@ -922,9 +958,9 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         if (bubbleIn != null) bubbleOut = bubbleIn.toOutgoing(t, 0);
         bubbleIn = null;
         float end = restWidth();
-        width.animateTo(end, 0.3f, 0.9f);
-        height.animateTo(Math.min(end, pillH), 0.3f, 0.9f);
-        split.animateTo(0f, 0.3f, 0.9f);
+        go(width, end, motion.collapse);
+        go(height, Math.min(end, pillH), motion.collapse);
+        go(split, 0f, motion.collapse);
         if (toLeft) offsetX.impulse(-dp(200));
         if (holeD <= 0) visibility.animateTo(0f, 0.22f, 1f);
         scheduleFrame();
@@ -1976,19 +2012,33 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             int baseColor = miuixStyle ? (glass ? 0xFF0E0E10 : 0xFF141416)
                     : (glass ? 0xFF1A1B1F : 0xFF1C1D21);
             cardPaint.setColor(Colors.withAlpha(baseColor, tint));
-            canvas.drawRoundRect(cardRect, r, r, cardPaint);
+            if (miuixStyle) {
+                squircle(cardShape, cardRect, r);
+                canvas.drawPath(cardShape, cardPaint);
+            } else {
+                canvas.drawRoundRect(cardRect, r, r, cardPaint);
+            }
             if (frost && g > 0.003f) drawFrost(canvas, cardRect, r, c.body.h, g);
         }
         cardStroke.setShader(rimShader(cardRect, 0.4f + 0.6f * p));
         tmpRect.set(cardRect);
         tmpRect.inset(outlineW / 2f, outlineW / 2f);
-        canvas.drawRoundRect(tmpRect, r, r, cardStroke);
+        if (miuixStyle) {
+            squircle(cardShape, tmpRect, r);
+            canvas.drawPath(cardShape, cardStroke);
+        } else {
+            canvas.drawRoundRect(tmpRect, r, r, cardStroke);
+        }
 
         float contentAlpha = contentAlpha(c, t, p);
         if (contentAlpha <= 0.003f || c.body instanceof RemoteBody) return;
         int save = canvas.save();
-        clipPath.reset();
-        clipPath.addRoundRect(cardRect, r, r, Path.Direction.CW);
+        if (miuixStyle) {
+            squircle(clipPath, cardRect, r);
+        } else {
+            clipPath.reset();
+            clipPath.addRoundRect(cardRect, r, r, Path.Direction.CW);
+        }
         canvas.clipPath(clipPath);
         float left = centerFor(c.body.w) - c.body.w / 2f;
         if (c.body.w < screenW) left = Math.max(Math.min(left, screenW - cardMargin - c.body.w), cardMargin);
@@ -2924,7 +2974,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         private void drawButton(Canvas c, Btn b, float alpha) {
             {
                 if (b.tile) {
-                    float corner = dp(12);
+                    float corner = Motion.miuix() ? tmpRect.width() / 4f : dp(12);
                     if (b.icon != null) {
                         drawDrawable(c, b.icon, true, 0, tmpRect.left, tmpRect.top, tmpRect.width(), alpha, corner);
                     } else {
@@ -4491,7 +4541,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 fx.drawWave(c, x, y, w, h, x + pad + art / 2f, y + pad + dy0 + art / 2f, art, alpha, nowT);
             }
             float artCorner = st == com.pdlayer.dynamicisland.Settings.STYLE_ONEUI9 ? dp(18)
-                    : st == com.pdlayer.dynamicisland.Settings.STYLE_IOS ? dp(14) : dp(12);
+                    : st == com.pdlayer.dynamicisland.Settings.STYLE_IOS ? dp(14) : art / 4f;
             fx.drawArt(c, x + pad, y + pad + dy0, art, a0, artCorner, nowT);
             float tx = x + pad + art + dp(14);
             float textH = (title != null ? title.getHeight() : 0) + (artist != null ? dp(3) + artist.getHeight() : 0);
@@ -5131,7 +5181,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                     downOnBubble = bubbleRect.contains(downX, downY);
                 }
                 if (!downOnMain && !downOnBubble) return false;
-                press.animateTo(0.94f, 0.2f, 0.9f);
+                go(press, pressScale(), motion.pressDown);
                 scheduleFrame();
                 return true;
             }
@@ -5155,7 +5205,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 if (!dragging && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
                     dragging = true;
                     releaseButton();
-                    press.animateTo(1f, 0.35f, 0.6f);
+                    go(press, 1f, motion.pressUp);
                 }
                 if (dragging && mode == Mode.EXPANDED && downCard != null) {
                     if (dragAxis == 0) dragAxis = Math.abs(dx) > Math.abs(dy) ? 1 : 2;
@@ -5180,7 +5230,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 if (dragging && mode == Mode.COMPACT && (downOnMain || downOnBubble)
                         && dy > touchSlop && Math.abs(dy) > Math.abs(dx)) {
                     forwardingShade = true;
-                    press.animateTo(1f, 0.35f, 0.6f);
+                    go(press, 1f, motion.pressUp);
                     offsetX.animateTo(0f, 0.4f, 0.55f);
                     scheduleFrame();
                     host.onShadeDragStart(downX, downY, e.getDownTime());
@@ -5217,7 +5267,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                     return true;
                 }
                 releaseButton();
-                press.animateTo(1f, 0.35f, 0.6f);
+                go(press, 1f, motion.pressUp);
                 if (offsetX.value() != 0f) offsetX.animateTo(0f, 0.4f, 0.55f);
                 scheduleFrame();
                 float dx = e.getX() - downX;
@@ -5259,7 +5309,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 if (torchDrag != null) endTorchDrag();
                 releaseStack();
                 releaseButton();
-                press.animateTo(1f, 0.35f, 0.6f);
+                go(press, 1f, motion.pressUp);
                 offsetX.animateTo(0f, 0.4f, 0.55f);
                 scheduleFrame();
                 return true;
