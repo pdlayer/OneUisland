@@ -379,7 +379,7 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
         try { cast.collect(items); } catch (Throwable t) { XLog.e("cast collect failed", t); }
         try { alarm.collect(items); } catch (Throwable t) { XLog.e("alarm collect failed", t); }
         try { pay.collect(items); } catch (Throwable t) { XLog.e("pay collect failed", t); }
-        try { AssistantApp.collectAll(items, ctx); } catch (Throwable t) { XLog.e("assistant collect failed", t); }
+        try { AssistantApp.collectAll(items, ctx, oa.foregroundPackage()); } catch (Throwable t) { XLog.e("assistant collect failed", t); }
         try {
             if (torch.available()) items.removeIf(FlashlightSource::isSystemTorchItem);
             torch.collect(items, view.isExpanded());

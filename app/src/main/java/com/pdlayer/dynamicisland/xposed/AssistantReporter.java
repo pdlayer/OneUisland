@@ -67,7 +67,26 @@ final class AssistantReporter {
         if (text != null && !text.trim().isEmpty()) question = text.trim();
     }
 
+    /**
+     * Stream watchdog (ChatGPT): every chunk of the response stream calls this. If the stream goes quiet
+     * while still "working", the answer is treated as finished: 8 s once the answer text is streaming
+     * (tokens arrive continuously), 60 s while the model is only thinking or using tools. Covers streams
+     * whose end marker is missed (stopped generation, app sent to background, changed protocol).
+     */
+    static synchronized void streamActivity(boolean answering) {
+        if (handler == null) handler = new Handler(Looper.getMainLooper());
+        handler.removeCallbacks(streamIdle);
+        handler.postDelayed(streamIdle, answering ? 8_000 : 60_000);
+    }
+
+    private static final Runnable streamIdle = () -> {
+        synchronized (AssistantReporter.class) {
+            if (WORKING.equals(state)) finished(true);
+        }
+    };
+
     static synchronized void finished(boolean ok) {
+        if (handler != null) handler.removeCallbacks(streamIdle);
         if (question != null && !PERMISSION.equals(state)) state = QUESTION;
         else if (!PERMISSION.equals(state)) state = ok ? DONE : IDLE;
         schedule();
@@ -87,8 +106,49 @@ final class AssistantReporter {
         return "ru".equals(Locale.getDefault().getLanguage()) ? ru : en;
     }
 
+    private static boolean foregroundWatch;
+
+    /**
+     * Runs in the assistant app's process: when the user opens the app (any of its activities resumes)
+     * after the answer is done, the island card is cleared; the answer is now on screen anyway.
+     */
+    private static void watchForeground() {
+        if (foregroundWatch) return;
+        try {
+            android.app.Application application = (android.app.Application) Class.forName("android.app.ActivityThread")
+                    .getMethod("currentApplication").invoke(null);
+            if (application == null) return;
+            foregroundWatch = true;
+            XLog.i("assistant " + app + ": watching activity resumes");
+            application.registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+                @Override
+                public void onActivityResumed(android.app.Activity a) {
+                    synchronized (AssistantReporter.class) {
+                        XLog.i("assistant " + app + ": activity resumed, state=" + state);
+                        if (!DONE.equals(state)) return;
+                        state = IDLE;
+                        stages.clear();
+                        kinds.clear();
+                        question = null;
+                        schedule();
+                    }
+                }
+
+                @Override public void onActivityCreated(android.app.Activity a, android.os.Bundle b) { }
+                @Override public void onActivityStarted(android.app.Activity a) { }
+                @Override public void onActivityPaused(android.app.Activity a) { }
+                @Override public void onActivityStopped(android.app.Activity a) { }
+                @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) { }
+                @Override public void onActivityDestroyed(android.app.Activity a) { }
+            });
+        } catch (Throwable t) {
+            XLog.e("assistant foreground watch", t);
+        }
+    }
+
     private static void schedule() {
         if (handler == null) handler = new Handler(Looper.getMainLooper());
+        watchForeground();
         if (posted) return;
         posted = true;
         long wait = Math.max(0, SEND_MS - (SystemClock.uptimeMillis() - sentAt));
@@ -109,6 +169,7 @@ final class AssistantReporter {
             sentAt = SystemClock.uptimeMillis();
             out = state;
             if (DONE.equals(out) && !WORKING.equals(sentState) && !DONE.equals(sentState)) out = IDLE;
+            if (!out.equals(sentState)) XLog.i("assistant " + app + ": send " + sentState + " -> " + out);
             sentState = out;
             list = stages.toArray(new String[0]);
             kindList = kinds.toArray(new String[0]);

@@ -29,7 +29,8 @@ public final class AssistantApp {
     private static final String CHANNEL = "dynamic_island_assistants_nowbar";
     private static final String[] OLD_CHANNELS = {"dynamic_island_assistants", "dynamic_island_assistants_live", "dynamic_island_assistants_shade"};
     private static final String TAG = "dynamic_island_assistant";
-    private static final long DONE_MS = 5 * 60_000;
+    // "Done" is a short confirmation, then the card goes away (it used to linger for 5 minutes)
+    private static final long DONE_MS = 8_000;
     private static final long STALE_MS = 20 * 60_000;
 
     static final AssistantApp CLAUDE = new AssistantApp("claude", "com.anthropic.claude", "Claude", 0xFFD97757, STYLE_DOTS,
@@ -115,17 +116,39 @@ public final class AssistantApp {
         ctx.registerReceiver(new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent i) {
-                String app = i.getStringExtra("app");
-                AssistantApp a = "chatgpt".equals(app) ? CHATGPT : CLAUDE;
-                if (ACTION_DISMISS.equals(i.getAction())) a.dismiss();
-                else a.accept(i);
+                try {
+                    String app = i.getStringExtra("app");
+                    AssistantApp a = "chatgpt".equals(app) ? CHATGPT : CLAUDE;
+                    if (ACTION_DISMISS.equals(i.getAction())) a.dismiss();
+                    else a.accept(i);
+                } catch (Throwable t) {
+                    XLog.e("assistant receive", t);
+                }
             }
         }, filter(), Context.RECEIVER_EXPORTED);
+        XLog.i("assistant receiver registered");
     }
 
     static void collectAll(List<IslandItem> out, Context ctx) {
+        collectAll(out, ctx, null);
+    }
+
+    private static String lastForeground;
+
+    /**
+     * When the user switches TO the assistant app (the foreground package changes to it) a finished answer
+     * is cleared: it is on screen now. Only the change is used, never the current value alone: SystemUI's
+     * foreground package can stay stale after leaving the app, and hiding on it hid the card for good.
+     */
+    static void collectAll(List<IslandItem> out, Context ctx, String foreground) {
         out.removeIf(i -> i.key != null && i.key.contains(TAG));
+        boolean changed = foreground != null && !foreground.equals(lastForeground);
+        if (foreground != null) lastForeground = foreground;
         for (AssistantApp a : ALL) {
+            if (changed && foreground.equals(a.pkg)) {
+                XLog.i("assistant " + a.id + ": app opened, state=" + a.state);
+                if ("done".equals(a.state)) a.state = "idle";
+            }
             IslandItem it = a.item(ctx);
             a.syncNotification(ctx, it);
             if (it != null) out.add(it);
@@ -169,6 +192,7 @@ public final class AssistantApp {
                 && !"question".equals(next) && !"permission".equals(next))) {
             next = "idle";
         }
+        if (!next.equals(state)) XLog.i("assistant " + id + ": " + state + " -> " + next);
         boolean keepTime = "done".equals(next) && "done".equals(state);
         long keep = updatedAt;
         state = next;
