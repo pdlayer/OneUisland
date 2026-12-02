@@ -67,7 +67,26 @@ final class AssistantReporter {
         if (text != null && !text.trim().isEmpty()) question = text.trim();
     }
 
+    /**
+     * Stream watchdog (ChatGPT): every chunk of the response stream calls this. If the stream goes quiet
+     * while still "working", the answer is treated as finished: 8 s once the answer text is streaming
+     * (tokens arrive continuously), 60 s while the model is only thinking or using tools. Covers streams
+     * whose end marker is missed (stopped generation, app sent to background, changed protocol).
+     */
+    static synchronized void streamActivity(boolean answering) {
+        if (handler == null) handler = new Handler(Looper.getMainLooper());
+        handler.removeCallbacks(streamIdle);
+        handler.postDelayed(streamIdle, answering ? 8_000 : 60_000);
+    }
+
+    private static final Runnable streamIdle = () -> {
+        synchronized (AssistantReporter.class) {
+            if (WORKING.equals(state)) finished(true);
+        }
+    };
+
     static synchronized void finished(boolean ok) {
+        if (handler != null) handler.removeCallbacks(streamIdle);
         if (question != null && !PERMISSION.equals(state)) state = QUESTION;
         else if (!PERMISSION.equals(state)) state = ok ? DONE : IDLE;
         schedule();

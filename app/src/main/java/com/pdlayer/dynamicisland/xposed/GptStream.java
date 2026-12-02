@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 final class GptStream {
     private final ByteArrayOutputStream pending = new ByteArrayOutputStream();
     private boolean sse;
+    /** The answer text has started streaming (shorter idle timeout from then on). */
+    private boolean answering;
 
     synchronized void feed(byte[] b, int off, int len, boolean decoded) {
         if (!sse && decoded) {
@@ -30,10 +32,19 @@ final class GptStream {
 
     private void onData(String data) {
         if ("[DONE]".equals(data)) {
+            answering = false;
             AssistantReporter.finished(true);
             return;
         }
         if (data.isEmpty() || data.charAt(0) != '{') return;
+        AssistantReporter.streamActivity(answering);
+        // Delta-encoded streams report the end as a status patch, not always as a typed event.
+        if (data.contains("\"finished_successfully\"") || data.contains("\"is_complete\":true")
+                || data.contains("\"in_progress\":false")) {
+            answering = false;
+            AssistantReporter.finished(true);
+            return;
+        }
         try {
             JSONObject o = new JSONObject(data);
             String type = o.optString("type");
@@ -44,12 +55,15 @@ final class GptStream {
                     AssistantReporter.working();
                     AssistantReporter.stage("think", AssistantReporter.label("Thinking", "Думает"));
                 } else if ("final_channel_token".equals(marker) || "user_visible_token".equals(marker)) {
+                    answering = true;
+                    AssistantReporter.streamActivity(true);
                     AssistantReporter.working();
                     AssistantReporter.stage("text", AssistantReporter.label("Writing the answer", "Пишет ответ"));
                 }
                 return;
             }
             if ("message_stream_complete".equals(type)) {
+                answering = false;
                 AssistantReporter.finished(true);
                 return;
             }
