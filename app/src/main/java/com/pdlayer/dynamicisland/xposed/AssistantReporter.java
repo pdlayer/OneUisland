@@ -119,10 +119,12 @@ final class AssistantReporter {
                     .getMethod("currentApplication").invoke(null);
             if (app == null) return;
             foregroundWatch = true;
+            XLog.i("assistant " + app + ": watching activity resumes");
             app.registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
                 @Override
                 public void onActivityResumed(android.app.Activity a) {
                     synchronized (AssistantReporter.class) {
+                        XLog.i("assistant " + app + ": activity resumed, state=" + state);
                         if (!DONE.equals(state)) return;
                         state = IDLE;
                         stages.clear();

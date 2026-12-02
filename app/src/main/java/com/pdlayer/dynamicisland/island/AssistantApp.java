@@ -128,17 +128,23 @@ public final class AssistantApp {
         collectAll(out, ctx, null);
     }
 
+    private static String lastForeground;
+
     /**
-     * While the assistant app itself is on screen its card is hidden (as iOS hides an app's own Live Activity),
-     * and a finished answer is cleared for good: the user is looking at it. Uses SystemUI's own foreground
-     * tracking, so it works even if the in-app hook did not see the activity resume.
+     * When the user switches TO the assistant app (the foreground package changes to it) a finished answer
+     * is cleared: it is on screen now. Only the change is used, never the current value alone: SystemUI's
+     * foreground package can stay stale after leaving the app, and hiding on it hid the card for good.
      */
     static void collectAll(List<IslandItem> out, Context ctx, String foreground) {
         out.removeIf(i -> i.key != null && i.key.contains(TAG));
+        boolean changed = foreground != null && !foreground.equals(lastForeground);
+        if (foreground != null) lastForeground = foreground;
         for (AssistantApp a : ALL) {
-            boolean onScreen = foreground != null && foreground.equals(a.pkg);
-            if (onScreen && ("done".equals(a.state) || "idle".equals(a.state))) a.state = "idle";
-            IslandItem it = onScreen ? null : a.item(ctx);
+            if (changed && foreground.equals(a.pkg)) {
+                XLog.i("assistant " + a.id + ": app opened, state=" + a.state);
+                if ("done".equals(a.state)) a.state = "idle";
+            }
+            IslandItem it = a.item(ctx);
             a.syncNotification(ctx, it);
             if (it != null) out.add(it);
         }
@@ -181,6 +187,7 @@ public final class AssistantApp {
                 && !"question".equals(next) && !"permission".equals(next))) {
             next = "idle";
         }
+        if (!next.equals(state)) XLog.i("assistant " + id + ": " + state + " -> " + next);
         boolean keepTime = "done".equals(next) && "done".equals(state);
         long keep = updatedAt;
         state = next;
