@@ -123,20 +123,27 @@ final class Glyphs {
                 break;
             }
             case ACCEPT: {
-                int save = c.save();
-                c.rotate(-135f, cx, cy);
-                float s = size;
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeCap(Paint.Cap.ROUND);
-                paint.setStrokeWidth(s * 0.14f);
-                R.set(cx - s * 0.42f, cy - s * 0.16f, cx + s * 0.42f, cy + s * 0.50f);
-                c.drawArc(R, 200f, 140f, false, paint);
-                paint.setStrokeWidth(s * 0.20f);
-                float ey = cy + s * 0.10f;
-                c.drawLine(cx - s * 0.40f, ey - s * 0.02f, cx - s * 0.36f, ey + s * 0.10f, paint);
-                c.drawLine(cx + s * 0.40f, ey - s * 0.02f, cx + s * 0.36f, ey + s * 0.10f, paint);
-                paint.setStrokeCap(Paint.Cap.BUTT);
-                c.restoreToCount(save);
+                // Crisp solid phone receiver (normalized 24x24 Material/One UI handset)
+                float k = size / 24f;
+                float ox = cx - 12f * k;
+                float oy = cy - 12f * k;
+                p.moveTo(ox + 6.62f * k, oy + 10.79f * k);
+                p.cubicTo(ox + 8.06f * k, oy + 13.62f * k, ox + 10.38f * k, oy + 15.93f * k, ox + 13.21f * k, oy + 17.38f * k);
+                p.lineTo(ox + 15.41f * k, oy + 15.18f * k);
+                p.cubicTo(ox + 15.68f * k, oy + 14.91f * k, ox + 16.08f * k, oy + 14.82f * k, ox + 16.43f * k, oy + 14.94f * k);
+                p.cubicTo(ox + 17.55f * k, oy + 15.31f * k, ox + 18.76f * k, oy + 15.51f * k, ox + 20.00f * k, oy + 15.51f * k);
+                p.cubicTo(ox + 20.55f * k, oy + 15.51f * k, ox + 21.00f * k, oy + 15.96f * k, ox + 21.00f * k, oy + 16.51f * k);
+                p.lineTo(ox + 21.00f * k, oy + 20.00f * k);
+                p.cubicTo(ox + 21.00f * k, oy + 20.55f * k, ox + 20.55f * k, oy + 21.00f * k, ox + 20.00f * k, oy + 21.00f * k);
+                p.cubicTo(ox + 10.61f * k, oy + 21.00f * k, ox + 3.00f * k, oy + 13.39f * k, ox + 3.00f * k, oy + 4.00f * k);
+                p.cubicTo(ox + 3.00f * k, oy + 3.45f * k, ox + 3.45f * k, oy + 3.00f * k, ox + 4.00f * k, oy + 3.00f * k);
+                p.lineTo(ox + 7.50f * k, oy + 3.00f * k);
+                p.cubicTo(ox + 8.05f * k, oy + 3.00f * k, ox + 8.50f * k, oy + 3.45f * k, ox + 8.50f * k, oy + 4.00f * k);
+                p.cubicTo(ox + 8.50f * k, oy + 5.25f * k, ox + 8.70f * k, oy + 6.45f * k, ox + 9.07f * k, oy + 7.57f * k);
+                p.cubicTo(ox + 9.18f * k, oy + 7.92f * k, ox + 9.10f * k, oy + 8.31f * k, ox + 8.82f * k, oy + 8.59f * k);
+                p.close();
+                paint.setStyle(Paint.Style.FILL);
+                c.drawPath(p, paint);
                 break;
             }
             case SPEAKER: {
