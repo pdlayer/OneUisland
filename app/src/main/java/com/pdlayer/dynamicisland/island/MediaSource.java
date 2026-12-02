@@ -105,6 +105,7 @@ final class MediaSource {
         long lastActive;
         IslandItem cached;
         boolean cachedRecents;
+        boolean cachedLyrics;
         Bitmap cachedArt;
         int cachedAccent = 0xFFFFFFFF;
 
@@ -166,11 +167,18 @@ final class MediaSource {
             onChange.run();
         }
 
+        void lyricsChanged() {
+            cached = null;
+            onChange.run();
+        }
+
         IslandItem item() {
             String pkg = controller.getPackageName();
             boolean recents = SpotifyRecents.PACKAGE.equals(pkg) && IslandSettings.spotifyRecents();
-            if (cached != null && cachedRecents == recents) return cached;
+            boolean lyricsOn = IslandSettings.lyrics();
+            if (cached != null && cachedRecents == recents && cachedLyrics == lyricsOn) return cached;
             cachedRecents = recents;
+            cachedLyrics = lyricsOn;
             IslandItem it = new IslandItem("media:" + pkg);
             it.kind = IslandItem.Kind.MEDIA;
             it.isMedia = true;
@@ -208,6 +216,10 @@ final class MediaSource {
             it.trailing = IslandItem.Trailing.WAVEFORM;
             long duration = meta.getLong(MediaMetadata.METADATA_KEY_DURATION);
             it.mediaDuration = duration > 0 ? duration : -1;
+            if (lyricsOn) {
+                it.lyrics = Lyrics.get().lookup(title, artist, meta.getText(MediaMetadata.METADATA_KEY_ALBUM),
+                        duration, this::lyricsChanged);
+            }
             if (state != null) {
                 it.mediaPosition = state.getPosition();
                 it.mediaPositionUpdateTime = state.getLastPositionUpdateTime();

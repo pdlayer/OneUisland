@@ -109,6 +109,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout cards = group(root, "Cards");
         toggle(cards, "Frosted glass design", Settings.FROSTED_CARDS, Settings.DEF_FROSTED_CARDS);
         toggle(cards, "Recent Spotify playlists", Settings.SPOTIFY_RECENTS, Settings.DEF_SPOTIFY_RECENTS);
+        toggle(cards, "Synced lyrics (LRCLIB, uses internet)", Settings.LYRICS, Settings.DEF_LYRICS);
 
         gap(root);
         LinearLayout alerts = group(root, "Alerts");

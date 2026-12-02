@@ -5,11 +5,13 @@ import android.content.Context;
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Region;
+import android.graphics.Shader;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -368,7 +370,6 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     }
 
     private View remoteViewFor(IslandItem item) {
-        if (remoteLayer == null || item.remoteView == null) return null;
         View v = remoteViews.get(item.key);
         android.widget.RemoteViews src = remoteSources.get(item.key);
         if (v != null && src == item.remoteView) return v;
@@ -377,25 +378,17 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 item.remoteView.reapply(nightContext(getContext()), v);
                 remoteSources.put(item.key, item.remoteView);
                 return v;
-            } catch (Exception e) {
-                com.pdlayer.dynamicisland.xposed.XLog.e("RemoteViews reapply failed for " + item.packageName, e);
+            } catch (Throwable ignored) {
             }
         }
         if (v != null) remoteLayer.removeView(v);
-        try {
-            android.content.Context night = nightContext(getContext());
-            v = item.remoteView.apply(night, new android.widget.FrameLayout(night));
-            v.setVisibility(GONE);
-            remoteLayer.addView(v, new android.widget.FrameLayout.LayoutParams(1, 1));
-            remoteViews.put(item.key, v);
-            remoteSources.put(item.key, item.remoteView);
-            return v;
-        } catch (Exception e) {
-            com.pdlayer.dynamicisland.xposed.XLog.e("RemoteViews apply failed for " + item.packageName, e);
-            remoteViews.remove(item.key);
-            remoteSources.remove(item.key);
-            return null;
-        }
+        android.content.Context night = nightContext(getContext());
+        v = item.remoteView.apply(night, new android.widget.FrameLayout(night));
+        v.setVisibility(GONE);
+        remoteLayer.addView(v, new android.widget.FrameLayout.LayoutParams(1, 1));
+        remoteViews.put(item.key, v);
+        remoteSources.put(item.key, item.remoteView);
+        return v;
     }
 
     private static final java.util.Map<android.content.Context, Object[]> NIGHT_CONTEXTS = new java.util.WeakHashMap<>();
@@ -1167,7 +1160,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             lastFrameNanos = 0;
             return;
         }
-        float dt = lastFrameNanos == 0 ? 1f / 120f : Math.min(1f / 30f, Math.max(0f, (frameTimeNanos - lastFrameNanos) / 1e9f));
+        float dt = lastFrameNanos == 0 ? 1f / 120f : (frameTimeNanos - lastFrameNanos) / 1e9f;
         lastFrameNanos = frameTimeNanos;
         long t = now();
 
@@ -1246,7 +1239,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 if (blur != null) blur.release(c);
                 continue;
             }
-            if (c.leaving) active = true;
+            active = true;
         }
         if (cards.isEmpty() && mode != Mode.EXPANDED) {
             host.onWindowHeightNeeded(compactWindowHeight());
@@ -1565,19 +1558,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         frameScheduled = false;
         lastFrameNanos = 0;
         removeCallbacks(secondTick);
-        removeCallbacks(regrowPill);
-        removeCallbacks(popBubble);
-        removeCallbacks(fadePillBlob);
         tickPosted = false;
-        if (remoteLayer != null) {
-            for (View rv : remoteViews.values()) remoteLayer.removeView(rv);
-        }
-        remoteViews.clear();
-        remoteSources.clear();
-        for (android.graphics.Bitmap b : topShadows.values()) {
-            if (b != null && !b.isRecycled()) b.recycle();
-        }
-        topShadows.clear();
     }
 
 
@@ -2637,7 +2618,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             }
         }
         if (it.recorder && !it.recorderSaved) return new RecorderBody(it, w);
-        if (it.metrics != null && !it.metrics.isEmpty()) return new MetricBody(it, w);
+        if (it.metrics != null) return new MetricBody(it, w);
         boolean timerLike = it.kind == IslandItem.Kind.TIMER || it.kind == IslandItem.Kind.RECORDING
                 || it.kind == IslandItem.Kind.CALL || it.pulsingDot
                 || (it.trailing == IslandItem.Trailing.CHRONOMETER && it.progress < 0);
@@ -3636,7 +3617,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             y = Math.max(y, pad + iconSize);
             metricsTop = y + dp(14);
             int n = item.metrics.size();
-            columns = Math.max(1, Math.min(3, n));
+            columns = Math.min(3, n);
             cellW = (w - pad * 2) / columns;
             Paint.FontMetrics vf = (item.criticalMetric >= 0 ? critical : value).getFontMetrics();
             Paint.FontMetrics lf = smallPaint.getFontMetrics();
@@ -4066,12 +4047,10 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                     boxBlur(tmp, px, n, 3, false);
                 }
                 android.graphics.Bitmap soft = android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888);
-                if (tiny != null && !tiny.isRecycled()) tiny.recycle();
                 android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(getResources(), soft);
                 d.setFilterBitmap(true);
                 return d;
-            } catch (Exception e) {
-                com.pdlayer.dynamicisland.xposed.XLog.e("media blur failed", e);
+            } catch (Throwable t) {
                 return null;
             }
         }
@@ -4246,6 +4225,19 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         float barRight;
         float playerH;
 
+        static final int LYRIC_ROWS = 3;
+        static final long LYRIC_LEAD_MS = 150;
+        static final long LYRIC_SHIFT_MS = 320;
+        final Lyrics.Track lyrics;
+        final String[] lyricText;
+        final TextPaint lyricPaint;
+        final float lyricsTop;
+        final float lyricLineH;
+        final float lyricAscent;
+        int lyricIdx = Integer.MIN_VALUE;
+        int lyricFrom;
+        long lyricShiftAt;
+
         private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF tmpRect2 = new RectF();
 
@@ -4286,7 +4278,31 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             int textW = Math.max(1, Math.round(w - pad * 2 - art - dp(14) - tile - dp(10)));
             title = item.title == null ? null : layout(item.title, mediaTitlePaint(), textW, 1);
             artist = item.subtitle == null ? null : layout(item.subtitle, mediaArtistPaint(), textW, 1);
-            seekTop = pad + art + dp(16);
+            lyrics = item.lyrics != null && item.lyrics.size() > 0 ? item.lyrics : null;
+            lyricsTop = pad + art + dp(14);
+            float lyricsBlock = 0f;
+            if (lyrics != null) {
+                lyricPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                lyricPaint.setTypeface(Fonts.of(600));
+                lyricPaint.setTextSize(sp(15.5f));
+                Paint.FontMetrics lfm = lyricPaint.getFontMetrics();
+                lyricAscent = lfm.ascent;
+                lyricLineH = (lfm.descent - lfm.ascent) + dp(6);
+                float lineW = Math.max(1f, w - pad * 2);
+                lyricText = new String[lyrics.size()];
+                for (int i = 0; i < lyricText.length; i++) {
+                    String line = lyrics.lines[i];
+                    if (line == null || line.isEmpty()) line = "\u266A";
+                    lyricText[i] = TextUtils.ellipsize(line, lyricPaint, lineW, TextUtils.TruncateAt.END).toString();
+                }
+                lyricsBlock = lyricLineH * LYRIC_ROWS;
+            } else {
+                lyricPaint = null;
+                lyricAscent = 0f;
+                lyricLineH = 0f;
+                lyricText = null;
+            }
+            seekTop = pad + art + dp(16) + lyricsBlock;
             controlsTop = seekTop + dp(14) + dp(10);
             String totalText = item.mediaDuration > 0 ? formatTimePadded(item.mediaDuration) : "--:--";
             barLeft = pad + smallPaint.measureText("00:00") + dp(10);
@@ -4316,6 +4332,43 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 }
                 h = top + side + pad;
             }
+        }
+
+        /** Current line on top, the next ones below; the list scrolls up when the line changes. */
+        private void drawLyrics(Canvas c, float x, float y, float alpha, long pos, long nowT) {
+            if (alpha <= 0.01f) return;
+            int idx = pos < 0 ? -1 : lyrics.indexAt(pos + LYRIC_LEAD_MS);
+            if (idx != lyricIdx) {
+                boolean first = lyricIdx == Integer.MIN_VALUE;
+                lyricFrom = first || Math.abs(idx - lyricIdx) > 2 ? idx : lyricIdx;
+                lyricIdx = idx;
+                lyricShiftAt = first ? 0 : nowT;
+            }
+            float k = lyricShiftAt == 0 ? 1f : clamp01((nowT - lyricShiftAt) / (float) LYRIC_SHIFT_MS);
+            float e = 1f - (1f - k) * (1f - k) * (1f - k);
+            int to = Math.max(0, idx);
+            int from = Math.max(0, lyricFrom);
+            float shown = from + (to - from) * e;
+            float top = y + lyricsTop;
+            float blockH = lyricLineH * LYRIC_ROWS;
+            int save = c.save();
+            c.clipRect(x + pad - dp(2), top, x + w - pad + dp(2), top + blockH);
+            int base = (int) Math.floor(shown);
+            for (int i = base - 1; i <= base + LYRIC_ROWS; i++) {
+                if (i < 0 || i >= lyricText.length) continue;
+                float row = i - shown;
+                float edge = row < 0f ? 1f + row : row > LYRIC_ROWS - 1 ? LYRIC_ROWS - row : 1f;
+                if (edge <= 0f) continue;
+                float hl = 0f;
+                if (idx >= 0) {
+                    if (i == idx) hl = e;
+                    else if (i == lyricFrom && lyricFrom != idx) hl = 1f - e;
+                }
+                float a = alpha * clamp01(edge) * (0.36f + 0.64f * hl);
+                lyricPaint.setColor(Colors.withAlpha(0xFFFFFFFF, a));
+                c.drawText(lyricText[i], x + pad, top + row * lyricLineH + dp(3) - lyricAscent, lyricPaint);
+            }
+            c.restoreToCount(save);
         }
 
         private void addControl(int glyph, float centerX, Runnable r, boolean circle) {
@@ -4384,6 +4437,10 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             float a1 = alpha * r1;
             float sy = y + seekTop + (1f - r1) * dp(8) + dp(7);
             long pos = fx.shownPosition(item, SystemClock.elapsedRealtime());
+            if (lyrics != null) {
+                long lyricPos = seekBody == this ? (long) (seekFraction * Math.max(0, item.mediaDuration)) : pos;
+                drawLyrics(c, x, y + (1f - r1) * dp(8), a1, lyricPos, nowT);
+            }
             String cur = formatTimePadded(Math.max(0, pos));
             String total = item.mediaDuration > 0 ? formatTimePadded(item.mediaDuration) : "--:--";
             smallPaint.setColor(Colors.withAlpha(0x99FFFFFF, a1));

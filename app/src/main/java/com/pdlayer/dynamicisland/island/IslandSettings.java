@@ -67,6 +67,10 @@ final class IslandSettings {
         return values.getBoolean(Settings.SPOTIFY_RECENTS, Settings.DEF_SPOTIFY_RECENTS);
     }
 
+    static boolean lyrics() {
+        return values.getBoolean(Settings.LYRICS, Settings.DEF_LYRICS);
+    }
+
     static int style() {
         int v = values.getInt(Settings.ISLAND_STYLE, Settings.DEF_STYLE);
         return v >= Settings.STYLE_ONEUI9 && v <= Settings.STYLE_MIUIX ? v : Settings.DEF_STYLE;
