@@ -406,11 +406,18 @@ final class OaSource {
 
     private void addCallActions(IslandItem it, Object d, String pkg) {
         PendingIntent hangIntent = null;
-        Drawable hangIcon = null;
         PendingIntent answerIntent = null;
-        Drawable answerIcon = null;
         PendingIntent speakerIntent = null;
         Notification.Action extra = null;
+        // Read locale-independent CallStyle extras first when available
+        Object sbnObj = d == null ? null : Refl.get(d, "mNotificationEntry");
+        Notification notif = sbnObj == null ? null : (Notification) Refl.get(Refl.get(sbnObj, "mSbn"), "notification");
+        if (notif != null && notif.extras != null) {
+            answerIntent = notif.extras.getParcelable(Notification.EXTRA_ANSWER_INTENT, PendingIntent.class);
+            PendingIntent decl = notif.extras.getParcelable(Notification.EXTRA_DECLINE_INTENT, PendingIntent.class);
+            PendingIntent hang = notif.extras.getParcelable(Notification.EXTRA_HANG_UP_INTENT, PendingIntent.class);
+            hangIntent = decl != null ? decl : hang;
+        }
         Object actions = d == null ? null : Refl.get(d, "mActions");
         if (actions instanceof List) {
             for (Object o : (List<?>) actions) {
@@ -419,10 +426,8 @@ final class OaSource {
                 if (a.actionIntent == null || a.title == null) continue;
                 if (isAnswerTitle(a.title) && answerIntent == null) {
                     answerIntent = a.actionIntent;
-                    answerIcon = load(a.getIcon(), pkg);
                 } else if (hangIntent == null) {
                     hangIntent = a.actionIntent;
-                    hangIcon = load(a.getIcon(), pkg);
                 } else if (isSpeakerTitle(a.title)) {
                     speakerIntent = a.actionIntent;
                 } else if (extra == null && !isMuteTitle(a.title)) {
@@ -435,8 +440,8 @@ final class OaSource {
         boolean ringing = answerIntent != null || isRinging(am);
         if (ringing) {
             final PendingIntent ansFallback = answerIntent;
-            IslandItem.Action accept = new IslandItem.Action("Answer", answerIcon, null, () -> acceptCall(telecom, ansFallback), false);
-            if (answerIcon == null) accept.glyph = Glyphs.ACCEPT;
+            IslandItem.Action accept = new IslandItem.Action("Answer", null, null, () -> acceptCall(telecom, ansFallback), false);
+            accept.glyph = Glyphs.ACCEPT;
             accept.active = true;
             if (telecom || ansFallback != null) it.actions.add(accept);
         } else if (am != null && (telecom || speakerIntent != null)) {
@@ -449,8 +454,8 @@ final class OaSource {
         }
         if (!ringing && extra != null) it.actions.add(new IslandItem.Action(extra.title, load(extra.getIcon(), pkg), extra.actionIntent, null, false));
         final PendingIntent fallback = hangIntent;
-        IslandItem.Action hang = new IslandItem.Action(ringing ? "Decline" : "End call", hangIcon, null, () -> endCall(telecom, fallback), true);
-        if (hangIcon == null) hang.glyph = Glyphs.HANGUP;
+        IslandItem.Action hang = new IslandItem.Action(ringing ? "Decline" : "End call", null, null, () -> endCall(telecom, fallback), true);
+        hang.glyph = Glyphs.HANGUP;
         if (telecom || fallback != null) it.actions.add(hang);
     }
 

@@ -108,22 +108,10 @@ final class Glyphs {
                 paint.setStrokeCap(Paint.Cap.BUTT);
                 break;
             }
-            case HANGUP: {
-                float s = size;
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(s * 0.17f);
-                paint.setStrokeCap(Paint.Cap.ROUND);
-                R.set(cx - s * 0.42f, cy - s * 0.16f, cx + s * 0.42f, cy + s * 0.50f);
-                c.drawArc(R, 200f, 140f, false, paint);
-                paint.setStrokeWidth(s * 0.20f);
-                float ey = cy + s * 0.10f;
-                c.drawLine(cx - s * 0.40f, ey - s * 0.02f, cx - s * 0.36f, ey + s * 0.10f, paint);
-                c.drawLine(cx + s * 0.40f, ey - s * 0.02f, cx + s * 0.36f, ey + s * 0.10f, paint);
-                paint.setStrokeCap(Paint.Cap.BUTT);
-                break;
-            }
+            case HANGUP:
             case ACCEPT: {
-                // Crisp solid phone receiver (normalized 24x24 Material/One UI handset)
+                int save = c.save();
+                if (glyph == HANGUP) c.rotate(135f, cx, cy);
                 float k = size / 24f;
                 float ox = cx - 12f * k;
                 float oy = cy - 12f * k;
@@ -144,6 +132,7 @@ final class Glyphs {
                 p.close();
                 paint.setStyle(Paint.Style.FILL);
                 c.drawPath(p, paint);
+                c.restoreToCount(save);
                 break;
             }
             case SPEAKER: {
