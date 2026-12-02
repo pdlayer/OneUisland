@@ -146,6 +146,8 @@ public final class IslandItem {
     /** Drag-out payload: plain text or link, and an optional content URI. */
     public CharSequence shareText;
     public android.net.Uri shareUri;
+    /** Fresh screenshot: drawn in its own aspect ratio (tall card, portrait thumbnail in the pill). */
+    public boolean screenshot;
 
     public boolean alert;
     public boolean iconColor;

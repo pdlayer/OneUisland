@@ -2119,6 +2119,14 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     }
 
     private void drawLeading(Canvas c, IslandItem item, float left, float midY, float size, float alpha) {
+        if (item.screenshot && item.art != null && !item.art.isRecycled()) {
+            float th = size * 1.5f;
+            float tw = Math.min(size * 1.5f, th * item.art.getWidth() / (float) Math.max(1, item.art.getHeight()));
+            float l = left + (size - tw) / 2f;
+            tmpRect.set(l, midY - th / 2f, l + tw, midY + th / 2f);
+            drawShot(c, item.art, tmpRect, dp(4), alpha);
+            return;
+        }
         if (item.pulsingDot) {
             float phase = (SystemClock.uptimeMillis() % 1100) / 1100f;
             float pa = 0.55f + 0.45f * (0.5f + 0.5f * (float) Math.cos(phase * Math.PI * 2));
@@ -2157,6 +2165,17 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     }
 
     private final Path imageClip = new Path();
+    private final Paint shotPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+    private void drawShot(Canvas c, android.graphics.Bitmap bmp, RectF r, float corner, float alpha) {
+        int save = c.save();
+        imageClip.rewind();
+        imageClip.addRoundRect(r, corner, corner, Path.Direction.CW);
+        c.clipPath(imageClip);
+        shotPaint.setAlpha(Math.round(255 * clamp01(alpha)));
+        c.drawBitmap(bmp, null, r, shotPaint);
+        c.restoreToCount(save);
+    }
     private Shader waveShader;
     private int waveShaderColor;
     private float waveShaderLeft = Float.NaN;
@@ -2678,6 +2697,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private CardBody makeBody(IslandItem it, float w, boolean shadeCard) {
         if (it.isMedia) return new MediaBody(it, w);
+        if (it.screenshot && it.art != null) return new ScreenshotBody(it, w);
         if (it.claude) return new ClaudeBody(it, w);
         if (it.torch) return new TorchBody(it, w);
         if (it.alert) return new AlertBody(it, w);
@@ -2883,6 +2903,37 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private int frostBg(Btn b) {
         return b.bg == 0xFF3A3A3C && frostOn() ? FROST_BUTTON : b.bg;
+    }
+
+    /** The screenshot itself, in its own aspect ratio: the card grows tall instead of a flat row. */
+    private final class ScreenshotBody extends CardBody {
+        final RectF img = new RectF();
+        final float inset = dp(10);
+
+        ScreenshotBody(IslandItem item, float w) {
+            super(item, w);
+            android.graphics.Bitmap b = item.art;
+            float ratio = b.getHeight() / (float) Math.max(1, b.getWidth());
+            float iw = w - inset * 2;
+            float ih = iw * ratio;
+            float maxH = dp(380);
+            if (ih > maxH) {
+                ih = maxH;
+                iw = ih / ratio;
+            }
+            float l = (w - iw) / 2f;
+            img.set(l, inset, l + iw, inset + ih);
+            h = ih + inset * 2;
+        }
+
+        @Override
+        void draw(Canvas c, float x, float y, float alpha, long el) {
+            if (item.art == null || item.art.isRecycled()) return;
+            float r0 = rowAlpha(el, 0);
+            tmpRect.set(img);
+            tmpRect.offset(x, y + (1f - r0) * dp(8));
+            drawShot(c, item.art, tmpRect, dp(18), alpha * r0);
+        }
     }
 
     private abstract class CardBody {

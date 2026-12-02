@@ -34,6 +34,8 @@ final class Dragout {
     static boolean start(View v, IslandItem item) {
         CharSequence label = item.appName != null ? item.appName : "OneUisland";
         CharSequence text = text(item);
+        // Next to a file only a real share text or link travels, never the card's title/subtitle.
+        CharSequence extra = item.shareText != null && item.shareText.length() > 0 ? item.shareText : link(item);
         View.DragShadowBuilder shadow = new Shadow(v, item);
         // Try the item's own file first, then the picture via DragProvider, then the content intent's URI.
         for (int attempt = 0; attempt < 3; attempt++) {
@@ -41,7 +43,7 @@ final class Dragout {
             if (uri == null) continue;
             try {
                 ClipData clip = ClipData.newUri(v.getContext().getContentResolver(), label, uri);
-                if (text != null) clip.addItem(new ClipData.Item(text));
+                if (extra != null) clip.addItem(new ClipData.Item(extra));
                 if (v.startDragAndDrop(clip, shadow, item.key,
                         View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ)) return true;
             } catch (Throwable t) {
@@ -58,6 +60,15 @@ final class Dragout {
             XLog.e("drag failed", t);
             return false;
         }
+    }
+
+    private static CharSequence link(IslandItem item) {
+        for (CharSequence s : new CharSequence[] {item.title, item.subtitle, item.detail}) {
+            if (s == null) continue;
+            Matcher m = Patterns.WEB_URL.matcher(s);
+            if (m.find()) return m.group();
+        }
+        return null;
     }
 
     static CharSequence text(IslandItem item) {

@@ -93,7 +93,7 @@ final class ScreenshotSource {
         Uri uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
         Bitmap thumb;
         try {
-            thumb = cr.loadThumbnail(uri, new Size(480, 480), null);
+            thumb = cr.loadThumbnail(uri, new Size(720, 720), null);
         } catch (Throwable e) {
             XLog.e("screenshot thumbnail failed", e);
             return;
@@ -113,7 +113,7 @@ final class ScreenshotSource {
         it.cardImageIsImage = true;
         it.art = thumb;
         it.title = "Скриншот";
-        it.subtitle = "Зажми, чтобы перетащить";
+        it.screenshot = true;
         it.shareUri = uri;
         it.postTime = System.currentTimeMillis();
         try {
