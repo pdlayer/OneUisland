@@ -29,7 +29,8 @@ public final class AssistantApp {
     private static final String CHANNEL = "dynamic_island_assistants_nowbar";
     private static final String[] OLD_CHANNELS = {"dynamic_island_assistants", "dynamic_island_assistants_live", "dynamic_island_assistants_shade"};
     private static final String TAG = "dynamic_island_assistant";
-    private static final long DONE_MS = 5 * 60_000;
+    // "Done" is a short confirmation, then the card goes away (it used to linger for 5 minutes)
+    private static final long DONE_MS = 8_000;
     private static final long STALE_MS = 20 * 60_000;
 
     static final AssistantApp CLAUDE = new AssistantApp("claude", "com.anthropic.claude", "Claude", 0xFFD97757, STYLE_DOTS,

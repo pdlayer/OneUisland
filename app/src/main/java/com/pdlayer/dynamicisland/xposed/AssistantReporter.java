@@ -106,8 +106,47 @@ final class AssistantReporter {
         return "ru".equals(Locale.getDefault().getLanguage()) ? ru : en;
     }
 
+    private static boolean foregroundWatch;
+
+    /**
+     * Runs in the assistant app's process: when the user opens the app (any of its activities resumes)
+     * after the answer is done, the island card is cleared; the answer is now on screen anyway.
+     */
+    private static void watchForeground() {
+        if (foregroundWatch) return;
+        try {
+            android.app.Application app = (android.app.Application) Class.forName("android.app.ActivityThread")
+                    .getMethod("currentApplication").invoke(null);
+            if (app == null) return;
+            foregroundWatch = true;
+            app.registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+                @Override
+                public void onActivityResumed(android.app.Activity a) {
+                    synchronized (AssistantReporter.class) {
+                        if (!DONE.equals(state)) return;
+                        state = IDLE;
+                        stages.clear();
+                        kinds.clear();
+                        question = null;
+                        schedule();
+                    }
+                }
+
+                @Override public void onActivityCreated(android.app.Activity a, android.os.Bundle b) { }
+                @Override public void onActivityStarted(android.app.Activity a) { }
+                @Override public void onActivityPaused(android.app.Activity a) { }
+                @Override public void onActivityStopped(android.app.Activity a) { }
+                @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) { }
+                @Override public void onActivityDestroyed(android.app.Activity a) { }
+            });
+        } catch (Throwable t) {
+            XLog.e("assistant foreground watch", t);
+        }
+    }
+
     private static void schedule() {
         if (handler == null) handler = new Handler(Looper.getMainLooper());
+        watchForeground();
         if (posted) return;
         posted = true;
         long wait = Math.max(0, SEND_MS - (SystemClock.uptimeMillis() - sentAt));
