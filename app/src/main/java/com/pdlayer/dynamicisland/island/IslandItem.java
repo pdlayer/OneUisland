@@ -141,6 +141,7 @@ public final class IslandItem {
     public android.widget.RemoteViews remoteView;
     public Drawable appGlyph;
     public java.util.function.LongConsumer mediaSeek;
+    public Lyrics.Track lyrics;
 
     public boolean alert;
     public boolean iconColor;
