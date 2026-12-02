@@ -113,7 +113,9 @@ final class PaySource {
     private String testTitle;
     private String testText;
     private final Runnable testEnd = this::onTapEnd;
-    private final Runnable testCharge = () -> {
+    private final Runnable testCharge = this::finishTest;
+
+    private void finishTest() {
         if (state != TAP && state != WAIT) return;
         PayParser.Charge c = PayParser.parse(testTitle, testText);
         if (c == null) {
@@ -127,7 +129,7 @@ final class PaySource {
         chargeIcon = null;
         chargeApp = testTitle != null && !testTitle.isEmpty() ? testTitle : "Тестовая оплата";
         setState(DONE, System.currentTimeMillis() + DONE_MS);
-    };
+    }
 
     private void onTap() {
         if (!IslandSettings.payments()) return;
@@ -234,7 +236,7 @@ final class PaySource {
             it.icon = new ContactlessDrawable();
             it.title = state == TAP ? "Оплата" : "Оплачено";
             it.subtitle = state == TAP ? "Держите телефон у терминала" : "Ждём уведомление банка";
-            it.trailingText = state == TAP ? "Оплата" : "Банк\u2026";
+            it.trailingText = state == TAP ? "Оплата" : "\u2022\u2022\u2022";
             it.trailingColor = ACCENT;
         }
         return it;
@@ -254,13 +256,13 @@ final class PaySource {
         @Override
         public void draw(Canvas c) {
             float s = Math.min(getBounds().width(), getBounds().height());
-            float cx = getBounds().left + s * 0.18f;
+            float cx = getBounds().exactCenterX() - s * 0.26f;
             float cy = getBounds().exactCenterY();
-            p.setStrokeWidth(s * 0.11f);
+            p.setStrokeWidth(s * 0.1f);
             for (int k = 1; k <= 3; k++) {
-                float rad = s * 0.24f * k;
+                float rad = s * 0.2f * k;
                 r.set(cx - rad, cy - rad, cx + rad, cy + rad);
-                c.drawArc(r, -45f, 90f, false, p);
+                c.drawArc(r, -50f, 100f, false, p);
             }
         }
 

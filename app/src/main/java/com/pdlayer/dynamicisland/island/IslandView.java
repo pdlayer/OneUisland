@@ -2887,143 +2887,166 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     }
 
     /**
-     * Card payment. Tap / waiting: contactless symbol pulsing with a status line.
-     * Done: bank icon and name, the amount large, merchant, card and balance, and a green check that draws itself.
+     * Card payment, laid out like a bank transaction row so it matches the other island cards:
+     * icon on the left, merchant and bank on two lines, amount and balance on the right.
+     * Tap / waiting: the icon is a contactless badge that pulses, the right side shows three dots.
+     * Done: the bank icon gets a small green check badge that draws itself.
      */
     private final class PayBody extends CardBody {
-        final float inset = dp(18);
-        final TextPaint small = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        final TextPaint big = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        final TextPaint mid = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        final float inset = dp(16);
+        final float iconSize = dp(40);
+        final TextPaint titleP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        final TextPaint subP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        final TextPaint amountP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path check = new Path();
         final Path checkPart = new Path();
         final android.graphics.PathMeasure measure = new android.graphics.PathMeasure();
         final RectF arc = new RectF();
-        String head;
-        String amount;
-        String merchant;
-        String foot;
-        String status;
         final boolean done;
+        String title;
+        String sub;
+        String amount;
+        String balance;
 
         PayBody(IslandItem item, float w) {
             super(item, w);
             done = item.payState == PaySource.DONE && item.pay != null;
-            small.setTypeface(Fonts.of(500));
-            small.setTextSize(sp(13f));
-            big.setTypeface(Fonts.of(700));
-            big.setTextSize(sp(34f));
-            big.setFontFeatureSettings("tnum");
-            mid.setTypeface(Fonts.of(600));
-            mid.setTextSize(sp(16f));
+            titleP.setTypeface(Fonts.of(600));
+            titleP.setTextSize(sp(16f));
+            subP.setTypeface(Fonts.of(400));
+            subP.setTextSize(sp(13f));
+            amountP.setTypeface(Fonts.of(700));
+            amountP.setTextSize(sp(17f));
+            amountP.setFontFeatureSettings("tnum");
+            amountP.setTextAlign(Paint.Align.RIGHT);
             stroke.setStyle(Paint.Style.STROKE);
             stroke.setStrokeCap(Paint.Cap.ROUND);
             stroke.setStrokeJoin(Paint.Join.ROUND);
-            stroke.setStrokeWidth(dp(2.6f));
-            float textW = w - inset * 2;
+            float textLeft = inset + iconSize + dp(12);
+            float right = w - inset;
             if (done) {
                 PayParser.Charge ch = item.pay;
-                head = TextUtils.ellipsize(item.appName != null ? item.appName : "Оплата", small, textW - dp(80), TextUtils.TruncateAt.END).toString();
                 amount = ch.amountText();
-                merchant = ch.merchant == null ? null : TextUtils.ellipsize(ch.merchant, mid, textW, TextUtils.TruncateAt.END).toString();
-                StringBuilder f = new StringBuilder();
-                if (ch.card != null) f.append("\u2022").append(ch.card);
-                if (ch.balance != null) {
-                    if (f.length() > 0) f.append("  \u00B7  ");
-                    f.append("Доступно ").append(ch.balance);
-                }
-                foot = f.length() == 0 ? null : TextUtils.ellipsize(f, small, textW, TextUtils.TruncateAt.END).toString();
-                h = inset + dp(28) + dp(12) + dp(42) + (merchant != null ? dp(24) : 0) + (foot != null ? dp(22) : 0) + inset;
+                balance = ch.balance;
+                float rightW = Math.max(amountP.measureText(amount), balance != null ? subP.measureText(balance) : 0f);
+                float textW = Math.max(dp(40), right - rightW - dp(12) - textLeft);
+                String bank = item.appName != null ? item.appName.toString() : "Оплата";
+                title = TextUtils.ellipsize(ch.merchant != null ? ch.merchant : bank, titleP, textW, TextUtils.TruncateAt.END).toString();
+                String s2 = ch.merchant != null ? bank : "Покупка";
+                if (ch.card != null) s2 += "  \u00B7  \u2022" + ch.card;
+                sub = TextUtils.ellipsize(s2, subP, textW, TextUtils.TruncateAt.END).toString();
             } else {
-                status = item.payState == PaySource.TAP ? "Держите телефон у терминала" : "Ждём уведомление банка";
-                h = inset * 2 + dp(52);
+                float textW = Math.max(dp(40), right - dp(36) - textLeft);
+                title = TextUtils.ellipsize(item.payState == PaySource.TAP ? "Оплата" : "Оплачено", titleP, textW, TextUtils.TruncateAt.END).toString();
+                sub = TextUtils.ellipsize(item.payState == PaySource.TAP ? "Держите телефон у терминала" : "Ждём уведомление банка",
+                        subP, textW, TextUtils.TruncateAt.END).toString();
             }
+            h = inset * 2 + iconSize + dp(4);
         }
 
         @Override
         void draw(Canvas c, float x, float y, float alpha, long el) {
             if (alpha <= 0.01f) return;
-            if (!done) {
-                drawWaiting(c, x, y, alpha);
-                return;
-            }
             float r0 = rowAlpha(el, 0);
-            float r1 = rowAlpha(el, 1);
-            float r2 = rowAlpha(el, 2);
+            float a = alpha * r0;
+            float dy = (1f - r0) * dp(8);
             float left = x + inset;
-            float top = y + inset;
-            Drawable icon = item.cardIcon != null ? item.cardIcon : item.icon;
-            if (icon != null) {
-                tmpRect.set(left, top, left + dp(28), top + dp(28));
-                drawDrawable(c, icon, tmpRect, item.iconIsImage, alpha * r0);
+            float cy = y + h / 2f + dy;
+            float iconTop = cy - iconSize / 2f;
+            long t = now();
+            if (done) {
+                Drawable icon = item.cardIcon != null ? item.cardIcon : item.icon;
+                if (icon != null && item.iconIsImage) {
+                    drawDrawable(c, icon, true, 0, left, iconTop, iconSize, a, iconSize * 0.26f);
+                } else {
+                    drawContactless(c, left, iconTop, a, 1f);
+                }
+                drawCheckBadge(c, left + iconSize - dp(4), iconTop + iconSize - dp(4), dp(9), a, el);
+            } else {
+                float pulse = Motion.reduced() ? 1f : 0.55f + 0.45f * (0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 1.4));
+                drawContactless(c, left, iconTop, a, pulse);
             }
-            small.setColor(Colors.withAlpha(0xFFFFFFFF, alpha * r0 * 0.62f));
-            Paint.FontMetrics sfm = small.getFontMetrics();
-            c.drawText(head, left + dp(38), top + dp(14) - (sfm.ascent + sfm.descent) / 2f, small);
-            drawCheck(c, x + w - inset - dp(14), top + dp(14), dp(14), alpha * r0, el);
-            float yy = top + dp(28) + dp(12);
-            big.setColor(Colors.withAlpha(0xFFFFFFFF, alpha * r1));
-            c.drawText(amount, left, yy + dp(4) - big.getFontMetrics().ascent * 0.92f, big);
-            yy += dp(42);
-            if (merchant != null) {
-                mid.setColor(Colors.withAlpha(0xFFFFFFFF, alpha * r1 * 0.86f));
-                c.drawText(merchant, left, yy - mid.getFontMetrics().ascent, mid);
-                yy += dp(24);
-            }
-            if (foot != null) {
-                small.setColor(Colors.withAlpha(0xFFFFFFFF, alpha * r2 * 0.5f));
-                c.drawText(foot, left, yy + dp(4) - sfm.ascent, small);
+            float textLeft = left + iconSize + dp(12);
+            Paint.FontMetrics tf = titleP.getFontMetrics();
+            Paint.FontMetrics sf = subP.getFontMetrics();
+            float titleBase = cy - dp(2) - tf.descent;
+            float subBase = cy + dp(2) - sf.ascent;
+            titleP.setColor(Colors.withAlpha(0xFFFFFFFF, a));
+            c.drawText(title, textLeft, titleBase, titleP);
+            subP.setColor(Colors.withAlpha(0xFFFFFFFF, a * 0.55f));
+            c.drawText(sub, textLeft, subBase, subP);
+            float right = x + w - inset;
+            if (done) {
+                amountP.setColor(Colors.withAlpha(0xFFFFFFFF, a));
+                c.drawText(amount, right, balance != null ? titleBase : cy - (amountP.getFontMetrics().ascent + amountP.getFontMetrics().descent) / 2f, amountP);
+                if (balance != null) {
+                    subP.setTextAlign(Paint.Align.RIGHT);
+                    c.drawText(balance, right, subBase, subP);
+                    subP.setTextAlign(Paint.Align.LEFT);
+                }
+            } else {
+                drawDots(c, right, cy, a, t);
+                scheduleFrame();
             }
         }
 
-        /** Circle draws in 0-360 ms, then the tick 300-620 ms after the card content appears. */
-        private void drawCheck(Canvas c, float cx, float cy, float r, float alpha, long el) {
-            float pc = Motion.reduced() ? 1f : clamp01(el / 360f);
-            float pt = Motion.reduced() ? 1f : clamp01((el - 300) / 320f);
+        /** Dark round badge with the contactless arcs centred in it. */
+        private void drawContactless(Canvas c, float left, float top, float alpha, float pulse) {
+            float r = iconSize / 2f;
+            float cx = left + r, cy = top + r;
+            fill.setColor(Colors.withAlpha(0xFF2C2C2E, alpha));
+            c.drawCircle(cx, cy, r, fill);
+            stroke.setStrokeWidth(dp(2.2f));
+            float ox = cx - r * 0.34f;
+            for (int k = 1; k <= 3; k++) {
+                float rad = r * 0.26f * k;
+                float ka = item.payState == PaySource.TAP && !Motion.reduced()
+                        ? clamp01(pulse + 0.25f - k * 0.12f) : pulse;
+                stroke.setColor(Colors.withAlpha(0xFFFFFFFF, alpha * ka));
+                arc.set(ox - rad, cy - rad, ox + rad, cy + rad);
+                c.drawArc(arc, -50f, 100f, false, stroke);
+            }
+        }
+
+        /** Green badge; circle fills in 0-280 ms, the tick draws 200-520 ms after the content appears. */
+        private void drawCheckBadge(Canvas c, float cx, float cy, float r, float alpha, long el) {
+            float pc = Motion.reduced() ? 1f : clamp01(el / 280f);
+            float pt = Motion.reduced() ? 1f : clamp01((el - 200) / 320f);
             pc = 1f - (1f - pc) * (1f - pc) * (1f - pc);
             pt = 1f - (1f - pt) * (1f - pt) * (1f - pt);
-            stroke.setColor(Colors.withAlpha(PaySource.ACCENT, alpha));
-            arc.set(cx - r, cy - r, cx + r, cy + r);
-            if (pc > 0f) c.drawArc(arc, -90f, 360f * pc, false, stroke);
+            if (pc <= 0f) {
+                scheduleFrame();
+                return;
+            }
+            fill.setColor(Colors.withAlpha(0xFF1C1D21, alpha));
+            c.drawCircle(cx, cy, (r + dp(2)) * pc, fill);
+            fill.setColor(Colors.withAlpha(PaySource.ACCENT, alpha));
+            c.drawCircle(cx, cy, r * pc, fill);
             if (pt > 0f) {
                 check.rewind();
-                check.moveTo(cx - r * 0.42f, cy + r * 0.02f);
-                check.lineTo(cx - r * 0.1f, cy + r * 0.34f);
-                check.lineTo(cx + r * 0.46f, cy - r * 0.3f);
+                check.moveTo(cx - r * 0.45f, cy + r * 0.02f);
+                check.lineTo(cx - r * 0.12f, cy + r * 0.36f);
+                check.lineTo(cx + r * 0.48f, cy - r * 0.32f);
                 measure.setPath(check, false);
                 checkPart.rewind();
                 measure.getSegment(0f, measure.getLength() * pt, checkPart, true);
+                stroke.setStrokeWidth(dp(2f));
+                stroke.setColor(Colors.withAlpha(0xFFFFFFFF, alpha));
                 c.drawPath(checkPart, stroke);
             }
             if (pc < 1f || pt < 1f) scheduleFrame();
         }
 
-        private void drawWaiting(Canvas c, float x, float y, float alpha) {
-            long t = now();
-            float pulse = Motion.reduced() ? 0.5f : 0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 1.6);
-            float size = dp(52);
-            float left = x + inset;
-            float cy = y + h / 2f;
-            stroke.setColor(Colors.withAlpha(0xFFFFFFFF, alpha));
-            stroke.setStrokeWidth(dp(3.2f));
-            float cx0 = left + size * 0.18f;
-            for (int k = 1; k <= 3; k++) {
-                float rad = size * 0.24f * k;
-                float a = item.payState == PaySource.TAP
-                        ? clamp01(0.35f + 0.65f * (float) Math.sin(t / 1000.0 * Math.PI * 1.6 - k * 0.6) * 0.5f + 0.35f)
-                        : 0.4f + 0.6f * pulse;
-                stroke.setColor(Colors.withAlpha(k == 3 && item.payState == PaySource.WAIT ? PaySource.ACCENT : 0xFFFFFFFF, alpha * a));
-                arc.set(cx0 - rad, cy - rad, cx0 + rad, cy + rad);
-                c.drawArc(arc, -45f, 90f, false, stroke);
+        /** Three dots that brighten one after another, right-aligned. */
+        private void drawDots(Canvas c, float right, float cy, float alpha, long t) {
+            float r = dp(3f), gap = dp(9f);
+            for (int k = 0; k < 3; k++) {
+                float phase = Motion.reduced() ? 0.5f : 0.5f + 0.5f * (float) Math.sin(t / 1000.0 * Math.PI * 2.2 - k * 0.9);
+                fill.setColor(Colors.withAlpha(0xFFFFFFFF, alpha * (0.25f + 0.65f * phase)));
+                c.drawCircle(right - r - (2 - k) * gap, cy, r, fill);
             }
-            stroke.setStrokeWidth(dp(2.6f));
-            float tx = left + size + dp(14);
-            mid.setColor(Colors.withAlpha(0xFFFFFFFF, alpha));
-            c.drawText(String.valueOf(item.title), tx, cy - dp(3), mid);
-            small.setColor(Colors.withAlpha(0xFFFFFFFF, alpha * 0.6f));
-            c.drawText(status, tx, cy + dp(3) - small.getFontMetrics().ascent, small);
-            scheduleFrame();
         }
     }
 
