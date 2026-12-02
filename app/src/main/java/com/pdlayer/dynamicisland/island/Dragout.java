@@ -35,17 +35,17 @@ final class Dragout {
         CharSequence label = item.appName != null ? item.appName : "OneUisland";
         CharSequence text = text(item);
         View.DragShadowBuilder shadow = new Shadow(v, item);
-        Uri uri = item.shareUri;
-        if (uri == null) uri = imageUri(v, item.art);
-        if (uri == null) uri = intentUri(item.contentIntent);
-        if (uri != null) {
+        // Try the item's own file first, then the picture via DragProvider, then the content intent's URI.
+        for (int attempt = 0; attempt < 3; attempt++) {
+            Uri uri = attempt == 0 ? item.shareUri : attempt == 1 ? imageUri(v, item.art) : intentUri(item.contentIntent);
+            if (uri == null) continue;
             try {
                 ClipData clip = ClipData.newUri(v.getContext().getContentResolver(), label, uri);
                 if (text != null) clip.addItem(new ClipData.Item(text));
                 if (v.startDragAndDrop(clip, shadow, item.key,
                         View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ)) return true;
             } catch (Throwable t) {
-                XLog.e("drag with uri failed, falling back to text", t);
+                XLog.e("drag with " + uri + " failed, trying next", t);
             }
         }
         if (text == null) {

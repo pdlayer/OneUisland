@@ -41,6 +41,7 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
     final ExitAnimationBridge exit;
     final AlertSource alerts;
     final AlarmSource alarm;
+    final ScreenshotSource screenshots;
     private final FlashlightSource torch;
     private final StatusBarIconFader fader;
     private final AudioLevels audio = new AudioLevels();
@@ -162,6 +163,7 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
         exit = new ExitAnimationBridge(cl);
         alerts = new AlertSource(ctx, this::requestRefresh);
         alarm = new AlarmSource(ctx, this::requestRefresh);
+        screenshots = new ScreenshotSource(ctx, this::requestRefresh);
         torch = new FlashlightSource(ctx, main, this::requestRefresh);
         fader = new StatusBarIconFader(density);
     }
@@ -234,6 +236,7 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
         media.start();
         alerts.start();
         alarm.start();
+        screenshots.start();
         torch.start();
         VoiceLevels.get().register(ctx, () -> main.post(this::requestRefresh));
         AssistantApp.register(ctx, () -> main.post(this::requestRefresh));
@@ -373,6 +376,7 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
         try { media.collect(items, oa.foregroundPackage(), hidden, packages); } catch (Throwable t) { XLog.e("media collect failed", t); }
         try { cast.collect(items); } catch (Throwable t) { XLog.e("cast collect failed", t); }
         try { alarm.collect(items); } catch (Throwable t) { XLog.e("alarm collect failed", t); }
+        try { screenshots.collect(items); } catch (Throwable t) { XLog.e("screenshot collect failed", t); }
         try { AssistantApp.collectAll(items, ctx); } catch (Throwable t) { XLog.e("assistant collect failed", t); }
         try {
             if (torch.available()) items.removeIf(FlashlightSource::isSystemTorchItem);
