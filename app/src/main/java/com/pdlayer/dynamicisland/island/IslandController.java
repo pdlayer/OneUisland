@@ -525,7 +525,8 @@ public final class IslandController implements IslandView.Host, IslandWindow.Lis
             if (top != null && top.left - b.left > anchor) limit = Math.min(limit, top.left - b.left - 7 * density);
         }
         if (fader != null) fader.setKeepDate(tablet && position == com.pdlayer.dynamicisland.Settings.POS_LEFT);
-        boolean glass = IslandSettings.glassPill(tablet);
+        boolean glass = IslandSettings.style() != com.pdlayer.dynamicisland.Settings.STYLE_IOS
+                && IslandSettings.glassPill(tablet);
         boolean landscape = w > h;
         if (landscape) cyLandscape = cy;
         else cyPortrait = cy;

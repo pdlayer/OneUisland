@@ -75,6 +75,37 @@ public final class SettingsActivity extends Activity {
         toggle(island, "Detailed second capsule", Settings.DETAILED_BUBBLE, Settings.DEF_DETAILED_BUBBLE);
 
         gap(root);
+        LinearLayout styleGroup = group(root, "Style");
+        String[] styleNames = {"One UI 9", "iOS (pre-26)", "MIUIX (HyperOS)"};
+        RadioGroup styleRadios = new RadioGroup(this);
+        for (int i = 0; i < styleNames.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(styleNames[i]);
+            rb.setTextColor(text);
+            rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            rb.setPadding(dp(8), dp(12), 0, dp(12));
+            rb.setTag(i);
+            styleRadios.addView(rb);
+        }
+        styleRadios.setOnCheckedChangeListener((g, id) -> {
+            View b = g.findViewById(id);
+            if (b == null) return;
+            int sel = (int) b.getTag();
+            if (prefs.getInt(Settings.ISLAND_STYLE, Settings.DEF_STYLE) == sel) return;
+            prefs.edit().putInt(Settings.ISLAND_STYLE, sel).apply();
+            preview(b);
+            refresh();
+        });
+        refreshers.add(() -> {
+            int cur = prefs.getInt(Settings.ISLAND_STYLE, Settings.DEF_STYLE);
+            if (cur < 0 || cur >= styleNames.length) cur = Settings.DEF_STYLE;
+            View b = styleRadios.getChildAt(cur);
+            if (b != null && b.getId() != styleRadios.getCheckedRadioButtonId()) styleRadios.check(b.getId());
+        });
+        styleGroup.addView(styleRadios);
+
+        gap(root);
         LinearLayout cards = group(root, "Cards");
         toggle(cards, "Frosted glass design", Settings.FROSTED_CARDS, Settings.DEF_FROSTED_CARDS);
         toggle(cards, "Recent Spotify playlists", Settings.SPOTIFY_RECENTS, Settings.DEF_SPOTIFY_RECENTS);

@@ -67,6 +67,11 @@ final class IslandSettings {
         return values.getBoolean(Settings.SPOTIFY_RECENTS, Settings.DEF_SPOTIFY_RECENTS);
     }
 
+    static int style() {
+        int v = values.getInt(Settings.ISLAND_STYLE, Settings.DEF_STYLE);
+        return v >= Settings.STYLE_ONEUI9 && v <= Settings.STYLE_MIUIX ? v : Settings.DEF_STYLE;
+    }
+
     static void watch(Context ctx, Runnable onChanged) {
         try {
             HandlerThread thread = new HandlerThread("IslandSettings");

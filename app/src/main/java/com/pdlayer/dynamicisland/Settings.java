@@ -44,6 +44,12 @@ public final class Settings {
     public static final String SPOTIFY_RECENTS = "spotify_recents";
     public static final boolean DEF_SPOTIFY_RECENTS = false;
 
+    public static final String ISLAND_STYLE = "island_style";
+    public static final int STYLE_ONEUI9 = 0;
+    public static final int STYLE_IOS = 1;
+    public static final int STYLE_MIUIX = 2;
+    public static final int DEF_STYLE = STYLE_ONEUI9;
+
     private Settings() {
     }
 }

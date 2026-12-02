@@ -102,7 +102,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     private final Choreographer choreographer = Choreographer.getInstance();
     private final Random random = new Random();
 
-    private final float pillH;
+    private float pillH;
     private final float padding;
     private final float holeGap;
     private final float innerGap;
@@ -115,11 +115,12 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     private boolean forwardingShade;
     private final float waveBarW;
     private final float waveGap;
-    private final float outlineW;
+    private float outlineW;
     private float cardMargin;
     private float cardMaxW;
-    private final float cardRadius;
-    private final float cardGap;
+    private float cardRadius;
+    private float cardGap;
+    private int currentStyle = -1;
 
     private int screenW;
     private float cx;
@@ -293,7 +294,55 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
         buttonPaint.setTextAlign(Paint.Align.CENTER);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeCap(Paint.Cap.ROUND);
+        applyStyle();
         setWillNotDraw(false);
+    }
+
+    private void applyStyle() {
+        int st = IslandSettings.style();
+        if (st == currentStyle) return;
+        currentStyle = st;
+        rim = null;
+        frostShade = null;
+        if (st == com.pdlayer.dynamicisland.Settings.STYLE_IOS) {
+            pillH = dp(32);
+            cardRadius = dp(36);
+            cardGap = dp(8);
+            outlineW = Math.max(1f, dp(0.5f));
+            outlinePaint.setColor(0x18FFFFFF);
+            width.setParams(0.34f, 0.76f);
+            height.setParams(0.34f, 0.76f);
+            pulse.setParams(0.28f, 0.72f);
+            offsetX.setParams(0.32f, 0.78f);
+            split.setParams(0.38f, 0.72f);
+        } else if (st == com.pdlayer.dynamicisland.Settings.STYLE_MIUIX) {
+            pillH = dp(30);
+            cardRadius = dp(28);
+            cardGap = dp(8);
+            outlineW = Math.max(1.5f, dp(0.75f));
+            outlinePaint.setColor(0x47FFFFFF);
+            width.setParams(0.40f, 0.74f);
+            height.setParams(0.40f, 0.74f);
+            pulse.setParams(0.30f, 0.58f);
+            offsetX.setParams(0.35f, 0.70f);
+            split.setParams(0.42f, 0.62f);
+        } else {
+            // STYLE_ONEUI9
+            pillH = dp(26);
+            cardRadius = dp(26);
+            cardGap = dp(10);
+            outlineW = Math.max(1f, dp(0.55f));
+            outlinePaint.setColor(0x28FFFFFF);
+            width.setParams(0.36f, 0.92f);
+            height.setParams(0.36f, 0.92f);
+            pulse.setParams(0.28f, 0.85f);
+            offsetX.setParams(0.32f, 0.88f);
+            split.setParams(0.36f, 0.88f);
+        }
+        cardStroke.setStrokeWidth(outlineW);
+        if (mode == Mode.COMPACT) {
+            height.animateTo(pillH);
+        }
     }
 
     void setBlurSink(BlurSink sink) {
@@ -1711,8 +1760,13 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             rimH = r.height();
             rimTop = r.top;
             rimAlpha = alpha;
+            int st = IslandSettings.style();
+            int topC = st == com.pdlayer.dynamicisland.Settings.STYLE_IOS ? 0x18FFFFFF
+                    : st == com.pdlayer.dynamicisland.Settings.STYLE_MIUIX ? 0x3EFFFFFF : 0x28FFFFFF;
+            int botC = st == com.pdlayer.dynamicisland.Settings.STYLE_IOS ? 0x06FFFFFF
+                    : st == com.pdlayer.dynamicisland.Settings.STYLE_MIUIX ? 0x12FFFFFF : 0x0AFFFFFF;
             rim = new android.graphics.LinearGradient(0, r.top, 0, r.bottom,
-                    Colors.withAlpha(0x28FFFFFF, alpha), Colors.withAlpha(0x0AFFFFFF, alpha), android.graphics.Shader.TileMode.CLAMP);
+                    Colors.withAlpha(topC, alpha), Colors.withAlpha(botC, alpha), android.graphics.Shader.TileMode.CLAMP);
         }
         return rim;
     }
@@ -1884,13 +1938,23 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
 
     private void drawCardInner(Canvas canvas, Card c, long t, float p) {
         float r = Math.min(cardRect.height() / 2f, cardRadius);
-        boolean glass = blur != null && blur.available();
+        int st = IslandSettings.style();
+        boolean iosStyle = st == com.pdlayer.dynamicisland.Settings.STYLE_IOS;
+        boolean miuixStyle = st == com.pdlayer.dynamicisland.Settings.STYLE_MIUIX;
+        boolean glass = !iosStyle && blur != null && blur.available();
         boolean frost = glass && IslandSettings.frostedCards();
         float g = clamp01((p - 0.82f) / 0.18f);
-        float tint = lerp(1f, glass ? (frost ? FROST_TINT : 0.54f) : 0.92f, g);
-        cardPaint.setColor(Colors.withAlpha(glass ? 0xFF1A1B1F : 0xFF1C1D21, tint));
-        canvas.drawRoundRect(cardRect, r, r, cardPaint);
-        if (frost && g > 0.003f) drawFrost(canvas, cardRect, r, c.body.h, g);
+        if (iosStyle) {
+            cardPaint.setColor(0xFF000000);
+            canvas.drawRoundRect(cardRect, r, r, cardPaint);
+        } else {
+            float glassTint = miuixStyle ? 0.46f : 0.54f;
+            float tint = lerp(1f, glass ? (frost ? FROST_TINT : glassTint) : 0.92f, g);
+            int baseColor = miuixStyle ? (glass ? 0xFF0E0E10 : 0xFF141416) : (glass ? 0xFF1A1B1F : 0xFF1C1D21);
+            cardPaint.setColor(Colors.withAlpha(baseColor, tint));
+            canvas.drawRoundRect(cardRect, r, r, cardPaint);
+            if (frost && g > 0.003f) drawFrost(canvas, cardRect, r, c.body.h, g);
+        }
         cardStroke.setShader(rimShader(cardRect, 0.4f + 0.6f * p));
         tmpRect.set(cardRect);
         tmpRect.inset(outlineW / 2f, outlineW / 2f);
@@ -5056,6 +5120,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
     }
 
     public void onSettingsChanged() {
+        applyStyle();
         if (mainIn != null && mainIn.content instanceof CompactContent) {
             CompactContent cc = (CompactContent) mainIn.content;
             if (cc.remeasure() && mode == Mode.COMPACT) {
