@@ -77,6 +77,8 @@ public final class Lyrics {
     private static final int CACHE_SIZE = 32;
     private static final long RETRY_MS = 10 * 60_000L;
     private static final long DURATION_TOLERANCE_S = 3;
+    private static final long MIN_BREAK_MS = 1500;
+    private static final long MIN_INTRO_MS = 3000;
     private static final Track NONE = new Track(new long[0], new String[0]);
 
     private static final Pattern STAMP = Pattern.compile("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?\\]");
@@ -292,12 +294,35 @@ public final class Lyrics {
         }
         if (stamps.size() < 2) return null;
         Collections.sort(stamps, (x, y) -> x[0] != y[0] ? Long.compare(x[0], y[0]) : Long.compare(x[1], y[1]));
-        int n = Math.min(MAX_LINES, stamps.size());
+        List<Long> times = new ArrayList<>(stamps.size() + 1);
+        List<String> lines = new ArrayList<>(stamps.size() + 1);
+        for (long[] st : stamps) {
+            long t = Math.max(0, st[0] - offset);
+            String text = texts.get((int) st[1]);
+            // An instrumental break is an empty line; consecutive empty lines are one break.
+            if (text.isEmpty() && !lines.isEmpty() && lines.get(lines.size() - 1).isEmpty()) continue;
+            times.add(t);
+            lines.add(text);
+        }
+        // Breaks too short to animate are dropped.
+        for (int i = lines.size() - 2; i >= 0; i--) {
+            if (lines.get(i).isEmpty() && times.get(i + 1) - times.get(i) < MIN_BREAK_MS) {
+                times.remove(i);
+                lines.remove(i);
+            }
+        }
+        // A long intro before the first sung line is shown as a break too.
+        if (!lines.isEmpty() && !lines.get(0).isEmpty() && times.get(0) >= MIN_INTRO_MS) {
+            times.add(0, 0L);
+            lines.add(0, "");
+        }
+        int n = Math.min(MAX_LINES, lines.size());
+        if (n < 2) return null;
         long[] outTimes = new long[n];
         String[] outLines = new String[n];
         for (int i = 0; i < n; i++) {
-            outTimes[i] = Math.max(0, stamps.get(i)[0] - offset);
-            outLines[i] = texts.get((int) stamps.get(i)[1]);
+            outTimes[i] = times.get(i);
+            outLines[i] = lines.get(i);
         }
         return new Track(outTimes, outLines);
     }
