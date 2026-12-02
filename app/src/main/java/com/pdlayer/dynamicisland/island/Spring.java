@@ -67,8 +67,23 @@ public final class Spring {
         atRest = true;
     }
 
+    private static volatile float durationScale = 1f;
+
+    /** System animator duration scale: >1 slows springs down, 0 makes them jump straight to the target. */
+    static void setDurationScale(float scale) {
+        durationScale = scale;
+    }
+
     public boolean step(float dtSeconds) {
         if (atRest) return false;
+        float scale = durationScale;
+        if (scale <= 0f) {
+            value = target;
+            velocity = 0f;
+            atRest = true;
+            return true;
+        }
+        if (scale != 1f) dtSeconds /= scale;
         double dt = Math.min(Math.max(dtSeconds, 0.0), 0.064);
         double x0 = value - target;
         double v0 = velocity;
