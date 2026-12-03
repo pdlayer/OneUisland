@@ -37,6 +37,24 @@ final class PaySource {
     private static final String[] BANKISH = {"bank", "kaspi", "halyk", "jusan", "freedom", "sber", "tinkoff", "tbank",
             "alfa", "vtb", "bcc", "forte", "homecredit", "raiffeisen", "otp", "eubank", "wallet", "spay", "pay"};
     private static final String[] SMS = {"messaging", "mms", "sms"};
+    /** Bank apps matched by exact package name (checked before the BANKISH substrings). */
+    private static final java.util.Set<String> KNOWN_BANKS = new java.util.HashSet<>(java.util.Arrays.asList(
+            // Russia
+            "ru.sberbankmobile",                      // СберБанк Онлайн
+            "com.idamob.tinkoff.android",             // Т-Банк
+            "ru.vtb24.mobilebanking.android",         // ВТБ Онлайн
+            "ru.alfabank.mobile.android",             // Альфа-Банк
+            "ru.gazprombank.android.mobilebank.app",  // Газпромбанк
+            "ru.raiffeisennews",                      // Райффайзен Банк
+            "ru.sovcomcard.halva.v1",                 // Совкомбанк (Халва)
+            "ru.ozon.fintech.finance",                // Ozon Банк
+            // Kazakhstan
+            "kz.kaspi.mobile",                        // Kaspi.kz
+            "kz.kkb.homebank",                        // Halyk
+            "kz.forte.bank",                          // ForteApp
+            "kz.bankffin.app",                        // Freedom Banker
+            "kz.bcc.starbanking",                     // ЦентрКредит
+            "kz.berekebank.mobile.app"));             // Bereke Bank
 
     private final Context ctx;
     private final Runnable onChange;
@@ -179,7 +197,7 @@ final class PaySource {
             if (text == null) text = n.extras.getCharSequence(Notification.EXTRA_TEXT);
             PayParser.Charge c = PayParser.parse(title, text);
             if (c == null) continue;
-            boolean bank = has(pkg, BANKISH);
+            boolean bank = KNOWN_BANKS.contains(pkg) || has(pkg, BANKISH);
             boolean ok = waiting ? (c.keyword || bank || has(pkg, SMS)) : (bank && c.keyword);
             if (!ok) continue;
             charge = c;
