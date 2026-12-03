@@ -424,10 +424,14 @@ final class OaSource {
                 if (!(o instanceof Notification.Action)) continue;
                 Notification.Action a = (Notification.Action) o;
                 if (a.actionIntent == null || a.title == null) continue;
-                if (isAnswerTitle(a.title) && answerIntent == null) {
-                    answerIntent = a.actionIntent;
-                } else if (hangIntent == null && (a.getSemanticAction() == Notification.Action.SEMANTIC_ACTION_DELETE || isHangupTitle(a.title))) {
-                    hangIntent = a.actionIntent;
+                // Answer / hang-up actions are always consumed here, even when the CallStyle extras already gave
+                // their intents: otherwise the app's own "End call" fell through to `extra` and showed up as a
+                // second hang-up button next to ours.
+                if (isAnswerTitle(a.title) || a.actionIntent.equals(answerIntent)) {
+                    if (answerIntent == null) answerIntent = a.actionIntent;
+                } else if (a.getSemanticAction() == Notification.Action.SEMANTIC_ACTION_DELETE || isHangupTitle(a.title)
+                        || a.actionIntent.equals(hangIntent)) {
+                    if (hangIntent == null) hangIntent = a.actionIntent;
                 } else if (isSpeakerTitle(a.title)) {
                     speakerIntent = a.actionIntent;
                 } else if (extra == null && !isMuteTitle(a.title)) {
