@@ -46,7 +46,11 @@ public final class AssistantApp {
                     "search", "ic_search_black_24", "web", "ds_globe_regular_24", "agent", "ds_codex_regular_24",
                     "artifact", "ds_braces_regular_24", "text", "ds_chat_bubble_regular_24", "user", "ds_chat_bubble_regular_24",
                     "ask", "ds_chat_bubble_regular_24", "think", "ds_brain_regular_24", "tool", "ds_wrench_regular_24"});
-    private static final AssistantApp[] ALL = {CLAUDE, CHATGPT};
+    /** Gemini lives in the Google app; the card opens the Gemini app and uses its icon. */
+    static final AssistantApp GEMINI = new AssistantApp("gemini", "com.google.android.googlequicksearchbox", "Gemini",
+            0xFF8AB4F8, STYLE_PULSE, "gemini_island_icon_missing", true, 0x0C1C, null, null, new String[0])
+            .launchFrom("com.google.android.apps.bard");
+    private static final AssistantApp[] ALL = {CLAUDE, CHATGPT, GEMINI};
 
     final String id;
     final String pkg;
@@ -60,6 +64,8 @@ public final class AssistantApp {
     private final String keepAliveAction;
     private final Map<String, String> kindNames = new HashMap<>();
     private final Map<String, Drawable> kindIcons = new HashMap<>();
+    /** App to open from the card and take the icon from, when it is not {@link #pkg} itself. */
+    private String launchPkg;
 
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static boolean registered;
@@ -103,6 +109,17 @@ public final class AssistantApp {
         for (int i = 0; i + 1 < kindMap.length; i += 2) kindNames.put(kindMap[i], kindMap[i + 1]);
     }
 
+    private AssistantApp launchFrom(String p) {
+        launchPkg = p;
+        return this;
+    }
+
+    private static AssistantApp byId(String app) {
+        if ("chatgpt".equals(app)) return CHATGPT;
+        if ("gemini".equals(app)) return GEMINI;
+        return CLAUDE;
+    }
+
     static void register(Context ctx, Runnable changed) {
         onChange = changed;
         appContext = ctx;
@@ -118,7 +135,7 @@ public final class AssistantApp {
             public void onReceive(Context c, Intent i) {
                 try {
                     String app = i.getStringExtra("app");
-                    AssistantApp a = "chatgpt".equals(app) ? CHATGPT : CLAUDE;
+                    AssistantApp a = byId(app);
                     if (ACTION_DISMISS.equals(i.getAction())) a.dismiss();
                     else a.accept(i);
                 } catch (Throwable t) {
@@ -465,7 +482,17 @@ public final class AssistantApp {
             Context c = ctx.createPackageContext(pkg, 0);
             int id = c.getResources().getIdentifier(iconName, "drawable", pkg);
             if (id != 0 && icon == null) icon = c.getDrawable(id);
-            Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
+            Intent launch = null;
+            if (launchPkg != null) {
+                try {
+                    if (icon == null) icon = ctx.getPackageManager().getApplicationIcon(launchPkg);
+                    launch = ctx.getPackageManager().getLaunchIntentForPackage(launchPkg);
+                } catch (Throwable ignored) {
+                    // Gemini app not installed: fall back to the Google app
+                }
+                if (icon == null) icon = ctx.getPackageManager().getApplicationIcon(pkg);
+            }
+            if (launch == null) launch = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
             if (launch != null && open == null) {
                 open = PendingIntent.getActivity(ctx, requestCode, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             }
