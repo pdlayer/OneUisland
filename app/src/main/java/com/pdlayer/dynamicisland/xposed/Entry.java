@@ -9,6 +9,7 @@ public final class Entry implements IXposedHookLoadPackage {
     private static boolean claudeInstalled;
     private static boolean gptInstalled;
     private static boolean nfcInstalled;
+    private static boolean geminiInstalled;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
@@ -60,6 +61,16 @@ public final class Entry implements IXposedHookLoadPackage {
                 NfcPayHook.install(lpparam.classLoader);
             } catch (Throwable t) {
                 XLog.e("nfc install failed", t);
+            }
+        }
+        // Gemini runs in the Google app; installed in every process of it (the answer stream is in ":search"),
+        // a process that never sees an answer never sends anything.
+        if (GeminiHook.PACKAGE.equals(lpparam.packageName) && !geminiInstalled) {
+            geminiInstalled = true;
+            try {
+                GeminiHook.install(lpparam.classLoader);
+            } catch (Throwable t) {
+                XLog.e("gemini install failed", t);
             }
         }
 

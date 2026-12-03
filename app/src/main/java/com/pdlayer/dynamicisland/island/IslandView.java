@@ -5462,9 +5462,12 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
                 question = null;
                 questionTop = -1;
                 actionsTop = -1;
-                rowsTop = y + dp(12);
-                y = rowsTop + rowH * ROWS;
-                footerTop = item.claudeTasks > 0 ? y + dp(8) : -1;
+                // Room for the stage rows only when the app reports stages (Claude, ChatGPT with tools).
+                // Gemini and a plain "Done" have none: the card stays as tall as its header.
+                boolean hasRows = item.claudeStages != null && item.claudeStages.length > 0;
+                rowsTop = hasRows ? y + dp(12) : -1;
+                if (hasRows) y = rowsTop + rowH * ROWS;
+                footerTop = item.claudeTasks > 0 ? y + dp(hasRows ? 8 : 12) : -1;
                 if (footerTop >= 0) y = footerTop + rowH;
             }
             h = y + pad;
@@ -5498,7 +5501,7 @@ public final class IslandView extends View implements Choreographer.FrameCallbac
             trackClaudeStages(item.claudeStages);
             claudeShownIcons = item.claudeIcons;
             float ra = rowAlpha(el, 1);
-            drawRows(c, x, y + rowsTop + (1f - ra) * dp(8), alpha * ra, live);
+            if (rowsTop >= 0) drawRows(c, x, y + rowsTop + (1f - ra) * dp(8), alpha * ra, live);
             drawFooter(c, x, y, alpha * rowAlpha(el, 2));
         }
 

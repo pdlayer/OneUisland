@@ -8,5 +8,6 @@
         <item>com.anthropic.claude</item>
         <item>com.openai.chatgpt</item>
         <item>com.android.nfc</item>
+        <item>com.google.android.googlequicksearchbox</item>
     </string-array>
 </resources>
